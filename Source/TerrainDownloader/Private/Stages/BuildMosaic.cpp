@@ -1,0 +1,74 @@
+#include "Stages/BuildMosaic.h"
+#include "Misc/ScopeExit.h"
+
+THIRD_PARTY_INCLUDES_START
+#include "gdal.h"
+#include "gdal_utils.h"
+THIRD_PARTY_INCLUDES_END
+
+TTerrainResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const FStageContext& Context)
+{
+	using FResult = TTerrainResult<FOutput>;
+	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+	if (Input.IsEmpty())
+		return FResult::Failure({.Code = TEXT("EmptyMosaic"), .Message = TEXT("At least one opened tile is required.")});
+
+	FMosaic Mosaic;
+	Mosaic.SourceTiles = MoveTemp(Input);
+	TArray<GDALDatasetH> Sources;
+	Sources.Reserve(Mosaic.SourceTiles.Num());
+	for (const FTile& Tile : Mosaic.SourceTiles)
+	{
+		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+		double Transform[6];
+		if (!Tile.Dataset || !Tile.Bounds.IsValid() || !GDALGetSpatialRef(Tile.Dataset)
+			|| GDALGetRasterCount(Tile.Dataset) < 1 || GDALGetGeoTransform(Tile.Dataset, Transform) != CE_None)
+			return FResult::Failure({
+				.Code = TEXT("InvalidMosaicTile"),
+				.Message = TEXT("Every tile needs an opened, georeferenced dataset and valid bounds.")
+			});
+		Sources.Add(Tile.Dataset);
+		if (Sources.Num() == 1) Mosaic.Bounds = Tile.Bounds;
+		else
+		{
+			// Logical tile footprints, excluding the raster's half-sample outer margins.
+			Mosaic.Bounds.MinX = FMath::Min(Mosaic.Bounds.MinX, Tile.Bounds.MinX);
+			Mosaic.Bounds.MinY = FMath::Min(Mosaic.Bounds.MinY, Tile.Bounds.MinY);
+			Mosaic.Bounds.MaxX = FMath::Max(Mosaic.Bounds.MaxX, Tile.Bounds.MaxX);
+			Mosaic.Bounds.MaxY = FMath::Max(Mosaic.Bounds.MaxY, Tile.Bounds.MaxY);
+		}
+	}
+
+	// Strict mode rejects incompatible sources instead of silently omitting tiles.
+	// Geotransforms place the shared edge samples on the same pixel, not duplicate columns.
+	// Gaps are nodata, rather than valid zero-height terrain. Last input wins valid overlaps.
+	char* Arguments[] = {const_cast<char*>("-strict"), const_cast<char*>("-resolution"),
+		const_cast<char*>("same"), const_cast<char*>("-vrtnodata"), const_cast<char*>("nan"), nullptr};
+	GDALBuildVRTOptions* Options = GDALBuildVRTOptionsNew(Arguments, nullptr);
+	if (!Options)
+		return FResult::Failure({
+			.Code = TEXT("MosaicOptionsFailed"), .Message = TEXT("Cannot initialize virtual mosaic options.")
+		});
+	ON_SCOPE_EXIT { GDALBuildVRTOptionsFree(Options); };
+	auto Cancellation = Context.Cancellation;
+	GDALBuildVRTOptionsSetProgress(Options, [](double, const char*, void* UserData) -> int
+	{
+		return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
+	}, &Cancellation);
+	int UsageError = FALSE;
+	// Empty destination keeps the VRT anonymous/in memory. Sources are dataset handles, not files.
+	Mosaic.Dataset = static_cast<GDALDataset*>(GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options,
+	                                                        &UsageError));
+	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+	if (!Mosaic.Dataset || UsageError)
+		return FResult::Failure({
+			.Code = TEXT("MosaicBuildFailed"),
+			.Message = TEXT("Cannot build the VRT; check source CRS, bands, and resolutions.")
+		});
+	if (GDALSetMetadataItem(Mosaic.Dataset, "AREA_OR_POINT", "Point", nullptr) != CE_None)
+		return FResult::Failure({
+			.Code = TEXT("MosaicMetadataFailed"), .Message = TEXT("Cannot mark the mosaic as elevation point samples.")
+		});
+	Context.Progress.Report(1.0, TEXT("Built virtual terrain mosaic"));
+	return FResult::Success(MoveTemp(Mosaic));
+}

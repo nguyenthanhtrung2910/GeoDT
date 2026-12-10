@@ -6,14 +6,15 @@ public class TerrainDownloader : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.Add("Core");
+		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine"]);
 
 		// Keep HTTP, service metadata parsing, and raster processing behind this module's API.
 		PrivateDependencyModuleNames.AddRange(
 			[
 				"HTTP",
 				"Json",
-				"GDALWrapper"
+				"GDALWrapper",
+				"GDALLibrary"
 			]
 		);
 	}
