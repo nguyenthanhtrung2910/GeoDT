@@ -1,4 +1,4 @@
-#include "Pipeline/TerrainPipeline.h"
+#include "Pipeline/ImagePipeline.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -11,9 +11,9 @@ struct FAdd
 	using FInput = int32;
 	using FOutput = int32;
 	int32 Amount;
-	TTerrainResult<int32> Execute(int32 Value, const FStageContext&)
+	TImagePipelineResult<int32> Execute(int32 Value, const FStageContext&)
 	{
-		return TTerrainResult<int32>::Success(Value + Amount);
+		return TImagePipelineResult<int32>::Success(Value + Amount);
 	}
 };
 
@@ -21,11 +21,11 @@ struct FAsyncDouble
 {
 	using FInput = int32;
 	using FOutput = TUniquePtr<int32>;
-	TFuture<TTerrainResult<FOutput>> Execute(int32 Value, const FStageContext&)
+	TFuture<TImagePipelineResult<FOutput>> Execute(int32 Value, const FStageContext&)
 	{
 		return Async(EAsyncExecution::ThreadPool, [Value]
 		{
-			return TTerrainResult<FOutput>::Success(MakeUnique<int32>(Value * 2));
+			return TImagePipelineResult<FOutput>::Success(MakeUnique<int32>(Value * 2));
 		});
 	}
 };
@@ -34,9 +34,9 @@ struct FUnwrap
 {
 	using FInput = TUniquePtr<int32>;
 	using FOutput = int32;
-	TTerrainResult<int32> Execute(FInput Value, const FStageContext&)
+	TImagePipelineResult<int32> Execute(FInput Value, const FStageContext&)
 	{
-		return TTerrainResult<int32>::Success(*Value);
+		return TImagePipelineResult<int32>::Success(*Value);
 	}
 };
 
@@ -45,8 +45,8 @@ struct FDeferred
 	using FInput = int32;
 	using FOutput = int32;
 	TSharedRef<TPromise<void>, ESPMode::ThreadSafe> Started;
-	TSharedRef<TPromise<TTerrainResult<int32>>, ESPMode::ThreadSafe> Completion;
-	TFuture<TTerrainResult<int32>> Execute(int32, const FStageContext&)
+	TSharedRef<TPromise<TImagePipelineResult<int32>>, ESPMode::ThreadSafe> Completion;
+	TFuture<TImagePipelineResult<int32>> Execute(int32, const FStageContext&)
 	{
 		auto Future = Completion->GetFuture();
 		Started->SetValue();
@@ -58,17 +58,17 @@ struct FGameThreadStage
 {
 	using FInput = int32;
 	using FOutput = int32;
-	TTerrainResult<int32> Execute(int32 Value, const FStageContext& Context)
+	TImagePipelineResult<int32> Execute(int32 Value, const FStageContext& Context)
 	{
 		Context.Progress.Report(1.0, TEXT("Game-thread stage complete"));
-		return TTerrainResult<int32>::Success(IsInGameThread() ? Value : -1);
+		return TImagePipelineResult<int32>::Success(IsInGameThread() ? Value : -1);
 	}
 };
 
 class FCheckGameThreadResult : public IAutomationLatentCommand
 {
 public:
-	FCheckGameThreadResult(TFuture<TTerrainResult<int32>> InFuture, FAutomationTestBase* InTest)
+	FCheckGameThreadResult(TFuture<TImagePipelineResult<int32>> InFuture, FAutomationTestBase* InTest)
 		: Future(MoveTemp(InFuture)), Test(InTest), Deadline(FPlatformTime::Seconds() + 5.0) {}
 	virtual bool Update() override
 	{
@@ -79,13 +79,13 @@ public:
 			return true;
 		}
 		auto Result = Future.Consume();
-		Test->TestTrue(TEXT("Game-thread chain succeeds"), Result.GetStatus() == ETerrainResultStatus::Success);
-		if (Result.GetStatus() == ETerrainResultStatus::Success)
+		Test->TestTrue(TEXT("Game-thread chain succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success);
+		if (Result.GetStatus() == EImagePipelineResultStatus::Success)
 			Test->TestEqual(TEXT("Worker/game-thread/worker scheduling"), Result.TakeOutput(), 10);
 		return true;
 	}
 private:
-	TFuture<TTerrainResult<int32>> Future;
+	TFuture<TImagePipelineResult<int32>> Future;
 	FAutomationTestBase* Test;
 	double Deadline;
 };
@@ -103,15 +103,15 @@ bool FTerrainPipelineTest::RunTest(const FString&)
 	auto Future = Run.TakeCompletion();
 	if (!TestTrue(TEXT("Mixed chain completes without game-thread work"), Future.WaitFor(Timeout))) return false;
 	auto Result = Future.Consume();
-	TestTrue(TEXT("Mixed chain succeeds"), Result.GetStatus() == ETerrainResultStatus::Success);
-	if (Result.GetStatus() == ETerrainResultStatus::Success)
+	TestTrue(TEXT("Mixed chain succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success);
+	if (Result.GetStatus() == EImagePipelineResultStatus::Success)
 		TestEqual(TEXT("Typed move-only intermediate is passed to the next stage"), Result.TakeOutput(), 14);
 
 	for (bool bCancel : {false, true})
 	{
 		auto Started = MakeShared<TPromise<void>, ESPMode::ThreadSafe>();
 		auto StartedFuture = Started->GetFuture();
-		auto Completion = MakeShared<TPromise<TTerrainResult<int32>>, ESPMode::ThreadSafe>();
+		auto Completion = MakeShared<TPromise<TImagePipelineResult<int32>>, ESPMode::ThreadSafe>();
 		auto DeferredRun = MakeTerrainPipeline<int32>().Then(FDeferred{Started, Completion}).Then(FAdd{1}).Start(0);
 		auto DeferredFuture = DeferredRun.TakeCompletion();
 		if (!TestTrue(TEXT("Async stage started"), StartedFuture.WaitFor(Timeout))) return false;
@@ -120,16 +120,16 @@ bool FTerrainPipelineTest::RunTest(const FString&)
 		{
 			DeferredRun.Cancel();
 			TestFalse(TEXT("Cancellation waits for active work"), DeferredFuture.IsReady());
-			Completion->SetValue(TTerrainResult<int32>::Success(7));
+			Completion->SetValue(TImagePipelineResult<int32>::Success(7));
 		}
 		else
 		{
-			Completion->SetValue(TTerrainResult<int32>::Failure({TEXT("TestFailure"), TEXT("Expected")}));
+			Completion->SetValue(TImagePipelineResult<int32>::Failure({TEXT("TestFailure"), TEXT("Expected")}));
 		}
 		if (!TestTrue(TEXT("Deferred run completes"), DeferredFuture.WaitFor(Timeout))) return false;
 		auto DeferredResult = DeferredFuture.Consume();
 		TestTrue(TEXT("Terminal outcome is propagated"), DeferredResult.GetStatus() ==
-			(bCancel ? ETerrainResultStatus::Cancelled : ETerrainResultStatus::Failure));
+			(bCancel ? EImagePipelineResultStatus::Cancelled : EImagePipelineResultStatus::Failure));
 		if (!bCancel) TestEqual(TEXT("Error retained"), DeferredResult.GetError().Code, FName(TEXT("TestFailure")));
 	}
 

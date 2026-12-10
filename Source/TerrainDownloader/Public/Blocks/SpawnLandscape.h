@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Pipeline/TerrainExecution.h"
-#include "TerrainTypes.h"
+#include "Pipeline/ImagePipelineExecution.h"
+#include "BlockIOs.h"
 
 class ALandscape;
 class UWorld;
@@ -21,7 +21,7 @@ public:
 	using FOutput = FSpawnLandscapeResult;
 
 	explicit FSpawnLandscape(UWorld* World, bool bEnabled = true, bool bTrimPadding = false);
-	TTerrainResult<FOutput> Execute(FInput Input, const FStageContext& Context) const;
+	TImagePipelineResult<FOutput> Execute(FInput Input, const FStageContext& Context) const;
 
 private:
 	TWeakObjectPtr<UWorld> TargetWorld;

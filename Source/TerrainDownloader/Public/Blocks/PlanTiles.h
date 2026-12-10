@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Pipeline/TerrainExecution.h"
-#include "TerrainSettings.h"
+#include "Pipeline/ImagePipelineExecution.h"
+#include "BlockParams.h"
 
 // Inclusive limits within the standard Slippy grid. Tile availability is separate.
 struct FTileRange
@@ -17,19 +17,19 @@ class TERRAINDOWNLOADER_API FPlanTiles
 {
 public:
 	using FInput = FGeoBounds;
-	using FOutput = TArray<FTile>;
+	using FOutput = TArray<FTileDescriptor>;
 
+	explicit FPlanTiles(FTileParams Params);
+	
 	// Standard Slippy services use EPSG:3857. Returns a converted copy of the input.
-	static TTerrainResult<FGeoBounds> ConvertBoundsToServiceCRS(const FGeoBounds& Bounds);
+	static TImagePipelineResult<FGeoBounds> ConvertBoundsTo3857(const FGeoBounds& Bounds);
 
 	// EPSG:3857 bounds; zoom determines a 2^Zoom by 2^Zoom grid, independent of pixel size.
 	// Clips to the Web Mercator world square. Zoom 0..30 fits our int32 tile IDs.
-	static TTerrainResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
+	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
 
-	explicit FPlanTiles(FTileSettings Settings);
-
-	TTerrainResult<FOutput> Execute(const FInput& Input, const FStageContext& Context) const;
+	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FStageContext& Context) const;
 
 private:
-	FTileSettings Settings;
+	FTileParams Params;
 };

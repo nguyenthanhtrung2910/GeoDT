@@ -1,4 +1,4 @@
-#include "TerrainTypes.h"
+#include "BlockIOs.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"

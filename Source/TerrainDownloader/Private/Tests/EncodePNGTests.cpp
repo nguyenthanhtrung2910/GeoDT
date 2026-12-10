@@ -1,4 +1,4 @@
-#include "Stages/EncodePNG.h"
+#include "Blocks/EncodePNG.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -16,12 +16,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodePNGTest, "GeoSim.Terrain.EncodePNG",
 
 bool FEncodePNGTest::RunTest(const FString&)
 {
-	FCroppedMosaic Crop;
+	FRasterDataset Crop;
 	Crop.Bounds = {TEXT("EPSG:4326"), 1, 2, 3, 4};
-	Crop.Dataset = static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr));
-	if (!TestNotNull(TEXT("Fixture dataset"), Crop.Dataset)) return false;
+	Crop.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr)));
+	if (!TestNotNull(TEXT("Fixture dataset"), const_cast<GDALDataset*>(Crop.GetDataset()))) return false;
 	double Values[] = {-200, -100, 0, 100, 200, -9999, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
-	GDALRasterBandH Band = GDALGetRasterBand(Crop.Dataset, 1);
+	GDALRasterBandH Band = GDALGetRasterBand(const_cast<GDALDataset*>(Crop.GetDataset()), 1);
 	GDALSetRasterNoDataValue(Band, -9999);
 	if (!TestTrue(TEXT("Write heights"), GDALRasterIO(Band, GF_Write, 0, 0, 8, 1, Values, 8, 1, GDT_Float64, 0, 0) == CE_None)) return false;
 	const FString FilePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
@@ -29,16 +29,15 @@ bool FEncodePNGTest::RunTest(const FString&)
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*FilePath); };
 	FEncodePNG Encoder({.FilePath = FilePath});
 	auto Result = Encoder.Execute(MoveTemp(Crop), {});
-	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == ETerrainResultStatus::Success)) return false;
+	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto Output = Result.TakeOutput();
 	TestEqual(TEXT("Output width uses dataset dimensions"), Output.Width, 8);
 	TestEqual(TEXT("Bounds CRS retained"), Output.Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:4326")));
 	TestEqual(TEXT("Bounds retained"), Output.Bounds.MinX, 1.0);
 	TestEqual(TEXT("Calculated minimum excludes NoData"), Output.Encoding.MinElevationMeters, -200.0);
 	TestEqual(TEXT("Calculated maximum excludes nonfinite pixels"), Output.Encoding.MaxElevationMeters, 200.0);
-	TestEqual(TEXT("Output file path"), Output.FilePath, FilePath);
-	TestTrue(TEXT("PNG exists on disk"), FPaths::FileExists(Output.FilePath));
-	const FTCHARToUTF8 Path(*Output.FilePath);
+	TestTrue(TEXT("PNG exists on disk"), FPaths::FileExists(FilePath));
+	const FTCHARToUTF8 Path(*FilePath);
 	GDALDatasetH PNG = GDALOpen(Path.Get(), GA_ReadOnly);
 	if (!TestNotNull(TEXT("PNG decodes after source destruction"), PNG)) return false;
 	ON_SCOPE_EXIT { GDALClose(PNG); };
@@ -53,15 +52,14 @@ bool FEncodePNGTest::RunTest(const FString&)
 			TestEqual(TEXT("Height buffer matches saved PNG"), Output.HeightData[Index], Pixels[Index]);
 	const FString UnusedPath = FilePath + TEXT(".unused.png");
 	auto MemoryResult = FEncodePNG({.bSaveToFile = false, .FilePath = UnusedPath}).Execute(Crop, {});
-	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == ETerrainResultStatus::Success))
+	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		auto MemoryOutput = MemoryResult.TakeOutput();
 		TestTrue(TEXT("Memory samples match serialized samples"), MemoryOutput.HeightData == Output.HeightData);
-		TestTrue(TEXT("No serialized path returned"), MemoryOutput.FilePath.IsEmpty());
 		TestFalse(TEXT("No file created when saving disabled"), FPaths::FileExists(UnusedPath));
 		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.Encoding.MaxElevationMeters, Output.Encoding.MaxElevationMeters);
 	}
-	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodePNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == ETerrainResultStatus::Success);
+	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodePNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == EImagePipelineResultStatus::Success);
 	int HasNoData = FALSE;
 	GDALGetRasterNoDataValue(Band, &HasNoData);
 	TestTrue(TEXT("No PNG transparency from NoData metadata"), HasNoData == FALSE);
@@ -76,16 +74,16 @@ bool FEncodePNGTest::RunTest(const FString&)
 		TestFalse(TEXT("No tRNS transparency chunk"), FMemory::Memcmp(PNGBytes.GetData() + Offset + 4, "tRNS", 4) == 0);
 		Offset += int64(Length) + 12;
 	}
-	FCroppedMosaic Constant;
-	Constant.Dataset = static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr));
-	if (!TestNotNull(TEXT("Constant fixture"), Constant.Dataset)) return false;
+	FRasterDataset Constant;
+	Constant.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr)));
+	if (!TestNotNull(TEXT("Constant fixture"), const_cast<GDALDataset*>(Constant.GetDataset()))) return false;
 	const FString ConstantPath = FilePath + TEXT(".constant.png");
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*ConstantPath); };
-	GDALRasterBandH ConstantBand = GDALGetRasterBand(Constant.Dataset, 1);
+	GDALRasterBandH ConstantBand = GDALGetRasterBand(const_cast<GDALDataset*>(Constant.GetDataset()), 1);
 	TestTrue(TEXT("Fill constant height"), GDALFillRaster(ConstantBand, 42, 0) == CE_None);
 	FEncodePNG ConstantEncoder({.FilePath = ConstantPath});
 	auto ConstantResult = ConstantEncoder.Execute(Constant, {});
-	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == ETerrainResultStatus::Success))
+	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		auto ConstantOutput = ConstantResult.TakeOutput();
 		TestEqual(TEXT("Constant minimum"), ConstantOutput.Encoding.MinElevationMeters, 42.0);
@@ -102,12 +100,12 @@ bool FEncodePNGTest::RunTest(const FString&)
 	}
 	GDALSetRasterNoDataValue(ConstantBand, 42);
 	auto EmptyResult = ConstantEncoder.Execute(Constant, {});
-	if (TestTrue(TEXT("All NoData fails"), EmptyResult.GetStatus() == ETerrainResultStatus::Failure))
+	if (TestTrue(TEXT("All NoData fails"), EmptyResult.GetStatus() == EImagePipelineResultStatus::Failure))
 		TestEqual(TEXT("No valid range error"), EmptyResult.GetError().Code, FName(TEXT("NoValidElevations")));
-	TestTrue(TEXT("Missing raster rejected"), Encoder.Execute({}, {}).GetStatus() == ETerrainResultStatus::Failure);
+	TestTrue(TEXT("Missing raster rejected"), Encoder.Execute({}, {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), Encoder.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == ETerrainResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), Encoder.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

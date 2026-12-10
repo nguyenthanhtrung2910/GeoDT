@@ -1,8 +1,10 @@
-#include "Stages/EncodePNG.h"
+#include "Blocks/EncodePNG.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include <limits>
+
+#include "BlockParams.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
@@ -10,13 +12,15 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_string.h"
 THIRD_PARTY_INCLUDES_END
 
-FEncodePNG::FEncodePNG(FPNGSettings InSettings) : Settings(MoveTemp(InSettings)) {}
+FEncodePNG::FEncodePNG(FPNGParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, const FStageContext& Context) const
+TImagePipelineResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, const FStageContext& Context) const
 {
-	using FResult = TTerrainResult<FOutput>;
+	using FResult = TImagePipelineResult<FOutput>;
+	// GDAL read APIs require a mutable C handle; writes target independent datasets.
+	GDALDatasetH Source = const_cast<GDALDataset*>(Input.GetDataset());
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!Input.Dataset || GDALGetRasterCount(Input.Dataset) != 1)
+	if (!Source || GDALGetRasterCount(Source) != 1)
 		return FResult::Failure({
 			.Code = TEXT("InvalidRaster"), .Message = TEXT("PNG height encoding requires a single-band dataset.")
 		});
@@ -29,8 +33,8 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 		return FResult::Failure({
 			.Code = TEXT("PNGDirectoryFailed"), .Message = TEXT("Cannot create the PNG output directory.")
 		});
-	const int32 Width = GDALGetRasterXSize(Input.Dataset);
-	const int32 Height = GDALGetRasterYSize(Input.Dataset);
+	const int32 Width = GDALGetRasterXSize(Source);
+	const int32 Height = GDALGetRasterYSize(Source);
 	const int64 PixelCount = int64(Width) * Height;
 	if (PixelCount <= 0 || PixelCount > MAX_int32)
 		return FResult::Failure({.Code = TEXT("InvalidHeightBufferSize"), .Message = TEXT("The height raster exceeds the sample buffer limit.")});
@@ -42,7 +46,7 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 	if (!Prepared)
 		return FResult::Failure({.Code = TEXT("PNGAllocationFailed"), .Message = TEXT("Cannot allocate the elevation raster for encoding.")});
 	ON_SCOPE_EXIT { GDALClose(Prepared); };
-	const GDALRasterBandH SourceBand = GDALGetRasterBand(Input.Dataset, 1);
+	const GDALRasterBandH SourceBand = GDALGetRasterBand(Source, 1);
 	const GDALRasterBandH MaskBand = GDALGetMaskBand(SourceBand);
 	const GDALRasterBandH PreparedBand = GDALGetRasterBand(Prepared, 1);
 	constexpr double NoData = std::numeric_limits<double>::quiet_NaN();
@@ -146,7 +150,6 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 		if (!PNG || CloseResult != CE_None)
 			return FResult::Failure({.Code = TEXT("PNGWriteFailed"), .Message = TEXT("Cannot save the encoded heightmap as PNG.")});
 	}
-	Output.FilePath = FilePath;
 	Output.Bounds = Input.Bounds;
 	Output.Width = Width;
 	Output.Height = Height;

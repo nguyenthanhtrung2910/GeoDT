@@ -1,15 +1,15 @@
 #pragma once
 
-#include "TerrainTypes.h"
+#include "BlockIOs.h"
 
-struct FTileSettings
+struct FTileParams
 {
 	// URL template: {z} = level, {x} = column, {y} = row. No path is appended.
 	FString ServiceUrl;
 	int32 Level = 0;
 };
 
-struct FDownloadSettings
+struct FDownloadParams
 {
 	int32 MaxConcurrentRequests = 4;
 	int32 MaxRetries = 3;
@@ -17,14 +17,13 @@ struct FDownloadSettings
 	int64 MaxResidentBytes = 256LL * 1024 * 1024;
 };
 
-struct FCropSettings
+struct FCropParams
 {
-	// Requested input bounds and their CRS. Used only to select the source window;
-	// cropped raster bounds retain the mosaic's CRS and coordinate units.
+	// Requested bounds must use the mosaic dataset's CRS and coordinate units.
 	FGeoBounds Bounds;
 };
 
-struct FPNGSettings
+struct FPNGParams
 {
 	// Always return height samples; optionally also serialize them to a PNG file.
 	bool bSaveToFile = true;

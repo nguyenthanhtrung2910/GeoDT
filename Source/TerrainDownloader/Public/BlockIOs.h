@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Pipeline/ImagePipelineResult.h"
 
 struct FGeoBounds;
 
@@ -44,7 +45,21 @@ struct FElevationTileId
 
 class GDALDataset;
 
-// Common move-only ownership for a georeferenced GDAL dataset.
+// Planning carries only the request identity and download URL.
+struct FTileDescriptor
+{
+	FElevationTileId Id;
+	FString Url;
+};
+
+// Decoding needs the bytes and tile identity, but no longer needs the URL.
+struct FTileBytes
+{
+	FElevationTileId Id;
+	TArray<uint8> DownloadedBytes;
+};
+
+// Move-only owner shared by decoded tiles, mosaics and cropped rasters.
 struct TERRAINDOWNLOADER_API FRasterDataset
 {
 	FRasterDataset() = default;
@@ -53,54 +68,31 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset& operator=(const FRasterDataset&) = delete;
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
-
-	// Source raster CRS and its coordinate units, independent of the requested input CRS.
 	FGeoBounds Bounds;
-	GDALDataset* Dataset = nullptr;
+
+	void SetDataset(GDALDataset* InDataset);
+	const GDALDataset* GetDataset() const { return OwnedDataset; }
+	
+	TOptional<FImagePipelineError> AddGeoreference();
+	bool SetPointSamples();
 
 protected:
-	// Derived destructors call this before destroying dependent source resources.
 	void CloseDataset();
+	
+private:
+	GDALDataset* OwnedDataset = nullptr;
 };
 
-struct TERRAINDOWNLOADER_API FTile : FRasterDataset
+struct TERRAINDOWNLOADER_API FMosaicDataset : FRasterDataset
 {
-	FTile() = default;
-	virtual ~FTile() override;
-	FTile(const FTile&) = delete;
-	FTile& operator=(const FTile&) = delete;
-	FTile(FTile&& Other) noexcept = default;
-	FTile& operator=(FTile&& Other) noexcept;
-
-	FElevationTileId Id;
-	FString Url;
-	TArray<uint8> DownloadedBytes;
-};
-
-struct TERRAINDOWNLOADER_API FMosaic : FRasterDataset
-{
-	FMosaic() = default;
-	virtual ~FMosaic() override;
-	FMosaic(const FMosaic&) = delete;
-	FMosaic& operator=(const FMosaic&) = delete;
-	FMosaic(FMosaic&& Other) noexcept = default;
-	FMosaic& operator=(FMosaic&& Other) noexcept;
-
-	// Virtual mosaics can reference the source tiles' datasets.
-	TArray<FTile> SourceTiles;
-};
-
-struct TERRAINDOWNLOADER_API FCroppedMosaic : FRasterDataset
-{
-	FCroppedMosaic() = default;
-	virtual ~FCroppedMosaic() override;
-	FCroppedMosaic(const FCroppedMosaic&) = delete;
-	FCroppedMosaic& operator=(const FCroppedMosaic&) = delete;
-	FCroppedMosaic(FCroppedMosaic&& Other) noexcept = default;
-	FCroppedMosaic& operator=(FCroppedMosaic&& Other) noexcept;
-
-	int32 Width = 0;
-	int32 Height = 0;
+	FMosaicDataset() = default;
+	virtual ~FMosaicDataset() override;
+	FMosaicDataset(const FMosaicDataset&) = delete;
+	FMosaicDataset& operator=(const FMosaicDataset&) = delete;
+	FMosaicDataset(FMosaicDataset&& Other) noexcept = default;
+	FMosaicDataset& operator=(FMosaicDataset&& Other) noexcept;
+	// Retain the source datasets referenced by the VRT.
+	TArray<FRasterDataset> SourceTiles;
 };
 
 struct FHeightEncoding
@@ -115,8 +107,6 @@ struct FPNGResult
 	// Uncompressed UInt16 samples in row-major order, starting at the top-left.
 	// Valid heights use 1..65535; zero is missing data. Ready for a Landscape stage.
 	TArray<uint16> HeightData;
-	// Empty when file serialization was disabled.
-	FString FilePath;
 	// Inherited from the cropped source raster, not from the user's requested bounds.
 	FGeoBounds Bounds;
 	int32 Width = 0;

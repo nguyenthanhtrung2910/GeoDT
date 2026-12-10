@@ -2,8 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Pipeline/TerrainExecution.h"
-#include "TerrainTypes.h"
+#include "Pipeline/ImagePipelineExecution.h"
+#include "BlockIOs.h"
 #include "TerrainDownloadActor.generated.h"
 
 class ALandscape;

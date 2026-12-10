@@ -1,4 +1,4 @@
-#include "Stages/SpawnLandscape.h"
+#include "Blocks/SpawnLandscape.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Engine/World.h"
@@ -35,12 +35,11 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 				Input.HeightData[Index] = static_cast<uint16>(int64(Index) * 65535 / (Input.HeightData.Num() - 1));
 		}
 		const TArray<uint16> ExpectedHeights = Input.HeightData;
-		Input.FilePath = TEXT("heightmap.png");
 		Input.Encoding = {.MinElevationMeters = -100, .MaxElevationMeters = 3000};
 		const FHeightEncoding ExpectedEncoding = Input.Encoding;
 		const FGeoBounds SourceBounds = Input.Bounds;
 		auto Result = Stage.Execute(MoveTemp(Input), {});
-		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == ETerrainResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 		auto Output = Result.TakeOutput();
 		ALandscape* Landscape = Output.Landscape.Get();
 		if (!TestNotNull(TEXT("Landscape actor returned"), Landscape)) return false;
@@ -112,7 +111,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		TrimInput.Encoding = ExpectedEncoding;
 		TrimInput.HeightData = ExpectedHeights;
 		auto TrimResult = FSpawnLandscape(World, true, true).Execute(MoveTemp(TrimInput), {});
-		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == ETerrainResultStatus::Success))
+		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == EImagePipelineResultStatus::Success))
 		{
 			auto TrimOutput = TrimResult.TakeOutput();
 			ALandscape* Trimmed = TrimOutput.Landscape.Get();
@@ -134,11 +133,11 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 	}
 	FPNGResult Invalid;
 	Invalid.Width = Invalid.Height = 64;
-	TestTrue(TEXT("Invalid sample count fails"), Stage.Execute(MoveTemp(Invalid), {}).GetStatus() == ETerrainResultStatus::Failure);
+	TestTrue(TEXT("Invalid sample count fails"), Stage.Execute(MoveTemp(Invalid), {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancelled run does not spawn"), Stage.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == ETerrainResultStatus::Cancelled);
-	TestTrue(TEXT("Missing world fails"), FSpawnLandscape(nullptr).Execute({}, {}).GetStatus() == ETerrainResultStatus::Failure);
+	TestTrue(TEXT("Cancelled run does not spawn"), Stage.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Missing world fails"), FSpawnLandscape(nullptr).Execute({}, {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	return true;
 }
 #endif

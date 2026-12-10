@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Async/Future.h"
-#include "Pipeline/TerrainResult.h"
+#include "Pipeline/ImagePipelineResult.h"
 
 struct FTerrainCancellationState;
 struct FTerrainProgressState;
@@ -67,7 +67,7 @@ public:
 	void Cancel() { check(State); State->Cancellation.Cancel(); }
 
 	// Take once. Ready after active work and resource cleanup finish, even on cancellation.
-	TFuture<TTerrainResult<TOutput>> TakeCompletion()
+	TFuture<TImagePipelineResult<TOutput>> TakeCompletion()
 	{
 		check(State && State->Completion.IsValid());
 		return MoveTemp(State->Completion);
@@ -77,11 +77,11 @@ private:
 	struct FState
 	{
 		FTerrainCancellationSource Cancellation;
-		TPromise<TTerrainResult<TOutput>> Promise;
-		TFuture<TTerrainResult<TOutput>> Completion = Promise.GetFuture();
+		TPromise<TImagePipelineResult<TOutput>> Promise;
+		TFuture<TImagePipelineResult<TOutput>> Completion = Promise.GetFuture();
 	};
 	explicit TTerrainPipelineRun(TSharedRef<FState, ESPMode::ThreadSafe> InState) : State(InState) {}
-	template <typename, typename, typename...> friend class TTerrainPipeline;
+	template <typename, typename, typename...> friend class TImagePipeline;
 	// Pending work also retains state; dropping the handle neither blocks nor invalidates it.
 	TSharedPtr<FState, ESPMode::ThreadSafe> State;
 };

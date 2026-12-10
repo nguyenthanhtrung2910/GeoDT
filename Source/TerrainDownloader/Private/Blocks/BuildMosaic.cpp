@@ -1,4 +1,4 @@
-#include "Stages/BuildMosaic.h"
+#include "Blocks/BuildMosaic.h"
 #include "Misc/ScopeExit.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -6,28 +6,30 @@ THIRD_PARTY_INCLUDES_START
 #include "gdal_utils.h"
 THIRD_PARTY_INCLUDES_END
 
-TTerrainResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const FStageContext& Context)
+TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const FStageContext& Context)
 {
-	using FResult = TTerrainResult<FOutput>;
+	using FResult = TImagePipelineResult<FOutput>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Input.IsEmpty())
 		return FResult::Failure({.Code = TEXT("EmptyMosaic"), .Message = TEXT("At least one opened tile is required.")});
 
-	FMosaic Mosaic;
+	FMosaicDataset Mosaic;
 	Mosaic.SourceTiles = MoveTemp(Input);
 	TArray<GDALDatasetH> Sources;
 	Sources.Reserve(Mosaic.SourceTiles.Num());
-	for (const FTile& Tile : Mosaic.SourceTiles)
+	for (const FRasterDataset& Tile : Mosaic.SourceTiles)
 	{
+		// GDAL read APIs require a mutable C handle; this source is only read.
+		GDALDatasetH Source = const_cast<GDALDataset*>(Tile.GetDataset());
 		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 		double Transform[6];
-		if (!Tile.Dataset || !Tile.Bounds.IsValid() || !GDALGetSpatialRef(Tile.Dataset)
-			|| GDALGetRasterCount(Tile.Dataset) < 1 || GDALGetGeoTransform(Tile.Dataset, Transform) != CE_None)
+		if (!Source || !Tile.Bounds.IsValid() || !GDALGetSpatialRef(Source)
+			|| GDALGetRasterCount(Source) < 1 || GDALGetGeoTransform(Source, Transform) != CE_None)
 			return FResult::Failure({
 				.Code = TEXT("InvalidMosaicTile"),
 				.Message = TEXT("Every tile needs an opened, georeferenced dataset and valid bounds.")
 			});
-		Sources.Add(Tile.Dataset);
+		Sources.Add(Source);
 		if (Sources.Num() == 1) Mosaic.Bounds = Tile.Bounds;
 		else
 		{
@@ -57,15 +59,15 @@ TTerrainResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const 
 	}, &Cancellation);
 	int UsageError = FALSE;
 	// Empty destination keeps the VRT anonymous/in memory. Sources are dataset handles, not files.
-	Mosaic.Dataset = static_cast<GDALDataset*>(GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options,
-	                                                        &UsageError));
+	Mosaic.SetDataset(static_cast<GDALDataset*>(GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options,
+	                                                        &UsageError)));
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!Mosaic.Dataset || UsageError)
+	if (!Mosaic.GetDataset() || UsageError)
 		return FResult::Failure({
 			.Code = TEXT("MosaicBuildFailed"),
 			.Message = TEXT("Cannot build the VRT; check source CRS, bands, and resolutions.")
 		});
-	if (GDALSetMetadataItem(Mosaic.Dataset, "AREA_OR_POINT", "Point", nullptr) != CE_None)
+	if (!Mosaic.SetPointSamples())
 		return FResult::Failure({
 			.Code = TEXT("MosaicMetadataFailed"), .Message = TEXT("Cannot mark the mosaic as elevation point samples.")
 		});

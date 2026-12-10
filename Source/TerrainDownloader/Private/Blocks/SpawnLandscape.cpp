@@ -1,4 +1,4 @@
-#include "Stages/SpawnLandscape.h"
+#include "Blocks/SpawnLandscape.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Landscape.h"
@@ -13,9 +13,9 @@ THIRD_PARTY_INCLUDES_END
 FSpawnLandscape::FSpawnLandscape(UWorld* World, bool bInEnabled, bool bInTrimPadding)
 	: TargetWorld(World), bEnabled(bInEnabled), bTrimPadding(bInTrimPadding) {}
 
-TTerrainResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FStageContext& Context) const
+TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FStageContext& Context) const
 {
-	using FResult = TTerrainResult<FOutput>;
+	using FResult = TImagePipelineResult<FOutput>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!IsInGameThread())
 		return FResult::Failure({

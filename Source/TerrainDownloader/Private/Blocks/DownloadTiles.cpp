@@ -1,21 +1,26 @@
-#include "Stages/DownloadTiles.h"
+#include "Blocks/DownloadTiles.h"
+#include "BlockIOs.h"
+#include "BlockParams.h"
 #include "Async/Async.h"
 #include "Containers/Ticker.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
+#include "Pipeline/ImagePipelineResult.h"
+#include "Pipeline/ImagePipelineExecution.h"
 
 namespace
 {
-using FResult = TTerrainResult<TArray<FTile>>;
+using FResult = TImagePipelineResult<TArray<FTileBytes>>;
 
 // All mutable state and completion delegates are confined to the game thread.
 // HTTP transfers themselves are asynchronous; no thread waits for network I/O.
 class FTileDownloads : public TSharedFromThis<FTileDownloads>
 {
 public:
-    TArray<FTile> Tiles;
-    FDownloadSettings Settings;
+    TArray<FTileDescriptor> Descriptors;
+    TArray<FTileBytes> Tiles;
+    FDownloadParams Settings;
     FStageContext Context;
     TPromise<FResult> Promise;
 
@@ -37,19 +42,20 @@ public:
             }));
             return;
         }
-        for (FTile& Tile : Tiles)
+        for (const FTileDescriptor& Tile : Descriptors)
         {
-            if (!(Tile.Url.StartsWith(TEXT("https://")) || Tile.Url.StartsWith(TEXT("http://")))
-                || Tile.Dataset != nullptr)
+            if (!(Tile.Url.StartsWith(TEXT("https://")) || Tile.Url.StartsWith(TEXT("http://"))))
             {
                 Promise.SetValue(FResult::Failure({
                     .Code = TEXT("InvalidDownloadTile"),
-                    .Message = TEXT("Tiles require HTTP(S) URLs and no existing dataset before downloading.")
+                    .Message = TEXT("Tiles require HTTP(S) URLs.")
                 }));
                 return;
             }
         }
-        for (FTile& Tile : Tiles) Tile.DownloadedBytes.Empty();
+        Tiles.SetNum(Descriptors.Num());
+        for (int32 Index = 0; Index < Descriptors.Num(); ++Index)
+            Tiles[Index].Id = Descriptors[Index].Id;
         Attempts.Init(0, Tiles.Num());
         TWeakPtr<FTileDownloads> Weak = AsShared();
         FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak](float)
@@ -71,7 +77,7 @@ private:
     bool Stopping = false;
     bool Cancelled = false;
     bool Finished = false;
-    FTerrainError Error;
+    FImagePipelineError Error;
 
     void FinishIfReady()
     {
@@ -89,7 +95,7 @@ private:
         }
     }
 
-    void Stop(const bool bCancelled, FTerrainError InError)
+    void Stop(const bool bCancelled, FImagePipelineError InError)
     {
         if (Stopping || Finished) return;
         Stopping = true;
@@ -114,7 +120,7 @@ private:
     {
         const auto Request = FHttpModule::Get().CreateRequest();
         Active.Add(Index, Request);
-        Request->SetURL(Tiles[Index].Url);
+        Request->SetURL(Descriptors[Index].Url);
         Request->SetVerb(TEXT("GET"));
         Request->SetTimeout(static_cast<float>(Settings.TimeoutSeconds));
         Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnGameThread);
@@ -172,12 +178,12 @@ private:
 };
 }
 
-FDownloadTiles::FDownloadTiles(FDownloadSettings InSettings) : Settings(MoveTemp(InSettings)) {}
+FDownloadTiles::FDownloadTiles(FDownloadParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TFuture<TTerrainResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput Input, const FStageContext& Context) const
+TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput Input, const FStageContext& Context) const
 {
     auto Downloads = MakeShared<FTileDownloads>();
-    Downloads->Tiles = MoveTemp(Input);
+    Downloads->Descriptors = MoveTemp(Input);
     Downloads->Settings = Settings;
     Downloads->Context = Context;
     auto Future = Downloads->Promise.GetFuture();

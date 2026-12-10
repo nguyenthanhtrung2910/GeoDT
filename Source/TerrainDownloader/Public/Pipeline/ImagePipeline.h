@@ -1,15 +1,15 @@
 #pragma once
 
-#include "Pipeline/TerrainExecution.h"
+#include "Pipeline/ImagePipelineExecution.h"
 #include "Async/Async.h"
 #include <tuple>
 #include <type_traits>
 
 // Types remain explicit throughout the chain; only scheduling is shared.
 template <typename TInput, typename TOutput, typename... TStages>
-class TTerrainPipeline
+class TImagePipeline
 {
-    template <typename, typename, typename...> friend class TTerrainPipeline;
+    template <typename, typename, typename...> friend class TImagePipeline;
     using FStages = std::tuple<TStages...>;
     using FRun = TTerrainPipelineRun<TOutput>;
     using FRunState = typename FRun::FState;
@@ -26,7 +26,7 @@ class TTerrainPipeline
             : Stages(MoveTemp(InStages)), Executors(MoveTemp(InExecutors)),
               Options(MoveTemp(InOptions)), Run(InRun) {}
 
-        void Finish(TTerrainResult<TOutput> Result)
+        void Finish(TImagePipelineResult<TOutput> Result)
         {
             // Release owned blocks before notifying callers. Successful output owns its dependencies.
             Stages.Reset();
@@ -34,17 +34,17 @@ class TTerrainPipeline
         }
 
         template <size_t Index, typename TValue>
-        void Advance(TTerrainResult<TValue> Result)
+        void Advance(TImagePipelineResult<TValue> Result)
         {
             // Preserve a stage error even when cancellation races with its completion.
-            if (Result.GetStatus() == ETerrainResultStatus::Failure)
+            if (Result.GetStatus() == EImagePipelineResultStatus::Failure)
             {
-                Finish(TTerrainResult<TOutput>::Failure(Result.GetError()));
+                Finish(TImagePipelineResult<TOutput>::Failure(Result.GetError()));
             }
-            else if (Result.GetStatus() == ETerrainResultStatus::Cancelled
+            else if (Result.GetStatus() == EImagePipelineResultStatus::Cancelled
                 || Run->Cancellation.GetToken().IsCancellationRequested())
             {
-                Finish(TTerrainResult<TOutput>::Cancelled());
+                Finish(TImagePipelineResult<TOutput>::Cancelled());
             }
             else
             {
@@ -57,13 +57,13 @@ class TTerrainPipeline
         {
             if (Run->Cancellation.GetToken().IsCancellationRequested())
             {
-                Finish(TTerrainResult<TOutput>::Cancelled());
+                Finish(TImagePipelineResult<TOutput>::Cancelled());
                 return;
             }
 
             if constexpr (Index == sizeof...(TStages))
             {
-                Finish(TTerrainResult<TOutput>::Success(MoveTemp(Value)));
+                Finish(TImagePipelineResult<TOutput>::Success(MoveTemp(Value)));
             }
             else
             {
@@ -72,7 +72,7 @@ class TTerrainPipeline
                 {
                     if (Self->Run->Cancellation.GetToken().IsCancellationRequested())
                     {
-                        Self->Finish(TTerrainResult<TOutput>::Cancelled());
+                        Self->Finish(TImagePipelineResult<TOutput>::Cancelled());
                         return;
                     }
 
@@ -84,22 +84,22 @@ class TTerrainPipeline
                     };
                     auto Result = std::get<Index>(Self->Stages.GetValue()).Execute(MoveTemp(Value), Context);
                     using FReturn = decltype(Result);
-                    if constexpr (std::is_same_v<FReturn, TTerrainResult<FStageOutput>>)
+                    if constexpr (std::is_same_v<FReturn, TImagePipelineResult<FStageOutput>>)
                     {
                         Self->template Advance<Index + 1>(MoveTemp(Result));
                     }
                     else
                     {
-                        static_assert(std::is_same_v<FReturn, TFuture<TTerrainResult<FStageOutput>>>,
+                        static_assert(std::is_same_v<FReturn, TFuture<TImagePipelineResult<FStageOutput>>>,
                             "Execute must return TTerrainResult<FOutput> or TFuture<TTerrainResult<FOutput>>");
                         if (!Result.IsValid())
                         {
-                            Self->Finish(TTerrainResult<TOutput>::Failure(
+                            Self->Finish(TImagePipelineResult<TOutput>::Failure(
                                 {TEXT("InvalidFuture"), TEXT("Stage returned an invalid future.")}));
                             return;
                         }
                         // Next runs only after readiness, possibly inline. Never wait on a worker.
-                        Result.Next([Self](TTerrainResult<FStageOutput> Completed) mutable
+                        Result.Next([Self](TImagePipelineResult<FStageOutput> Completed) mutable
                         {
                             Self->template Advance<Index + 1>(MoveTemp(Completed));
                         });
@@ -120,26 +120,26 @@ class TTerrainPipeline
 
 public:
     // Build through MakeTerrainPipeline and Then; moving the chain transfers its stage objects.
-    TTerrainPipeline() = default;
-    TTerrainPipeline(const TTerrainPipeline&) = delete;
-    TTerrainPipeline& operator=(const TTerrainPipeline&) = delete;
-    TTerrainPipeline(TTerrainPipeline&& Other)
+    TImagePipeline() = default;
+    TImagePipeline(const TImagePipeline&) = delete;
+    TImagePipeline& operator=(const TImagePipeline&) = delete;
+    TImagePipeline(TImagePipeline&& Other)
         : Stages(MoveTemp(Other.Stages)), Executors(MoveTemp(Other.Executors)), bConsumed(Other.bConsumed)
     {
         Other.bConsumed = true;
     }
-    TTerrainPipeline& operator=(TTerrainPipeline&&) = delete;
+    TImagePipeline& operator=(TImagePipeline&&) = delete;
 
     template <typename TNextStage>
     auto Then(TNextStage Stage, EStageExecutor Executor = EStageExecutor::Worker) &&
-        -> TTerrainPipeline<TInput, typename TNextStage::FOutput, TStages..., TNextStage>
+        -> TImagePipeline<TInput, typename TNextStage::FOutput, TStages..., TNextStage>
     {
         static_assert(std::is_same_v<TOutput, typename TNextStage::FInput>,
             "The previous stage output must match the next stage input");
         checkf(!bConsumed, TEXT("A pipeline can only be consumed once."));
         bConsumed = true;
         Executors.Add(Executor);
-        return TTerrainPipeline<TInput, typename TNextStage::FOutput, TStages..., TNextStage>(
+        return TImagePipeline<TInput, typename TNextStage::FOutput, TStages..., TNextStage>(
             std::tuple_cat(MoveTemp(Stages), std::make_tuple(MoveTemp(Stage))), MoveTemp(Executors));
     }
 
@@ -155,7 +155,7 @@ public:
     }
 
 private:
-    TTerrainPipeline(FStages InStages, TArray<EStageExecutor> InExecutors)
+    TImagePipeline(FStages InStages, TArray<EStageExecutor> InExecutors)
         : Stages(MoveTemp(InStages)), Executors(MoveTemp(InExecutors)) {}
 
     FStages Stages;
@@ -164,7 +164,7 @@ private:
 };
 
 template <typename TInput>
-TTerrainPipeline<TInput, TInput> MakeTerrainPipeline()
+TImagePipeline<TInput, TInput> MakeTerrainPipeline()
 {
-    return TTerrainPipeline<TInput, TInput>();
+    return TImagePipeline<TInput, TInput>();
 }

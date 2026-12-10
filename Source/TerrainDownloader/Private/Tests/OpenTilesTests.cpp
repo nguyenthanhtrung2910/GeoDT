@@ -1,4 +1,4 @@
-#include "Stages/OpenTiles.h"
+#include "Blocks/OpenTiles.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -40,7 +40,7 @@ bool FOpenTilesTest::RunTest(const FString&)
 		vsi_l_offset Length = 0;
 		const GByte* Buffer = VSIGetMemFileBuffer(DataPath.Get(), &Length, FALSE);
 		if (!TestTrue(TEXT("Compressed memory payload exists"), Buffer && Length > 0 && Length <= MAX_int32)) return false;
-		TArray<FTile> Input;
+		TArray<FTileBytes> Input;
 		auto& Tile = Input.Emplace_GetRef();
 		Tile.Id = {2, 1, 1};
 		Tile.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
@@ -48,24 +48,21 @@ bool FOpenTilesTest::RunTest(const FString&)
 		Neighbor.Id = {2, 2, 1};
 		Neighbor.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
 		auto Result = FOpenTiles().Execute(MoveTemp(Input), {});
-		if (!TestTrue(TEXT("Decode into MEM succeeds"), Result.GetStatus() == ETerrainResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Decode into MEM succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 		auto Tiles = Result.TakeOutput();
-		GDALDatasetH Dataset = Tiles[0].Dataset;
+		GDALDatasetH Dataset = const_cast<GDALDataset*>(Tiles[0].GetDataset());
 		TestNotNull(TEXT("Tile owns dataset"), Dataset);
 		TestEqual(TEXT("Writable MEM driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(Dataset)))), FString(TEXT("MEM")));
 		TestTrue(TEXT("Writable access"), GDALGetAccess(Dataset) == GA_Update);
 		TestEqual(TEXT("Decoded width"), GDALGetRasterXSize(Dataset), 4);
 		TestTrue(TEXT("Float precision preserved"), GDALGetRasterDataType(GDALGetRasterBand(Dataset, 1)) == GDT_Float32);
 		// Prove the MEM dataset does not depend on compressed bytes or the source /vsimem/ file.
-		Tiles[0].DownloadedBytes.Empty();
+
 		float Readback[16];
 		TestTrue(TEXT("Read independent raster"), GDALRasterIO(GDALGetRasterBand(Dataset, 1), GF_Read,
 			0, 0, 4, 4, Readback, 4, 4, GDT_Float32, 0, 0) == CE_None);
 		for (int32 Index = 0; Index < 16; ++Index)
 			TestTrue(TEXT("Negative and fractional heights preserved"), FMath::IsNearlyEqual(Readback[Index], Pixels[Index], 0.002f));
-		float Updated = -999.5f;
-		TestTrue(TEXT("Dataset can be modified"), GDALRasterIO(GDALGetRasterBand(Dataset, 1), GF_Write,
-			0, 0, 1, 1, &Updated, 1, 1, GDT_Float32, 0, 0) == CE_None);
 		TestFalse(TEXT("CRS assigned"), FString(UTF8_TO_TCHAR(GDALGetProjectionRef(Dataset))).IsEmpty());
 		TestEqual(TEXT("Bounds CRS"), Tiles[0].Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:3857")));
 		constexpr double Span = 10018754.171394622;
@@ -75,7 +72,7 @@ bool FOpenTilesTest::RunTest(const FString&)
 		TestEqual(TEXT("Tile south edge"), Tiles[0].Bounds.MinY, 0.0);
 		double Transform[6], NeighborTransform[6];
 		TestTrue(TEXT("Geotransform set"), GDALGetGeoTransform(Dataset, Transform) == CE_None);
-		TestTrue(TEXT("Neighbor geotransform set"), GDALGetGeoTransform(Tiles[1].Dataset, NeighborTransform) == CE_None);
+		TestTrue(TEXT("Neighbor geotransform set"), GDALGetGeoTransform(const_cast<GDALDataset*>(Tiles[1].GetDataset()), NeighborTransform) == CE_None);
 		TestTrue(TEXT("First sample on northwest tile corner"),
 			FMath::IsNearlyEqual(Transform[0] + 0.5 * Transform[1], Tiles[0].Bounds.MinX, 1.e-7)
 			&& FMath::IsNearlyEqual(Transform[3] + 0.5 * Transform[5], Tiles[0].Bounds.MaxY, 1.e-7));
@@ -85,12 +82,12 @@ bool FOpenTilesTest::RunTest(const FString&)
 		TestTrue(TEXT("Adjacent tiles share edge sample coordinates"), FMath::IsNearlyEqual(
 			Transform[0] + 3.5 * Transform[1], NeighborTransform[0] + 0.5 * NeighborTransform[1], 1.e-7));
 	}
-	TArray<FTile> EmptyBytes;
+	TArray<FTileBytes> EmptyBytes;
 	EmptyBytes.Emplace();
-	TestTrue(TEXT("Empty payload rejected"), FOpenTiles().Execute(MoveTemp(EmptyBytes), {}).GetStatus() == ETerrainResultStatus::Failure);
+	TestTrue(TEXT("Empty payload rejected"), FOpenTiles().Execute(MoveTemp(EmptyBytes), {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), FOpenTiles().Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == ETerrainResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), FOpenTiles().Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif
