@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
-#include "Misc/AppTime.h"
+
 
 namespace TerrainPipelineTests
 {
@@ -62,20 +62,6 @@ struct FGameThreadStage
 	{
 		Context.Progress.Report(1.0, TEXT("Game-thread stage complete"));
 		return TTerrainResult<int32>::Success(IsInGameThread() ? Value : -1);
-	}
-};
-
-struct FCheckAppTime
-{
-	using FInput = int32;
-	using FOutput = int32;
-	double ExpectedTime;
-	TTerrainResult<int32> Execute(int32 Value, const FStageContext&)
-	{
-		// This accessor ensures when called on a worker without inherited time context.
-		if (FAppTime::GetCurrentTime() != ExpectedTime)
-			return TTerrainResult<int32>::Failure({.Code = TEXT("WrongAppTime"), .Message = TEXT("Pipeline did not preserve the inherited frame time.")});
-		return TTerrainResult<int32>::Success(Value);
 	}
 };
 
@@ -152,14 +138,7 @@ bool FTerrainPipelineTest::RunTest(const FString&)
 	auto GameRun = MakeTerrainPipeline<int32>().Then(FAdd{2})
 		.Then(FGameThreadStage{}, EStageExecutor::GameThread).Then(FAdd{3}).Start(5);
 	ADD_LATENT_AUTOMATION_COMMAND(FCheckGameThreadResult(GameRun.TakeCompletion(), this));
-	// FAsyncDouble completes on a raw thread-pool thread without its own context.
-	// Both the future continuation and each following stage must preserve the snapshot.
-	const double FrameTime = FAppTime::GetCurrentTime();
-	auto TimeRun = MakeTerrainPipeline<int32>().Then(FCheckAppTime{FrameTime})
-		.Then(FAsyncDouble{}).Then(FUnwrap{}).Then(FCheckAppTime{FrameTime})
-		.Then(FCheckAppTime{FrameTime}, EStageExecutor::GameThread)
-		.Then(FCheckAppTime{FrameTime}).Start(5);
-	ADD_LATENT_AUTOMATION_COMMAND(FCheckGameThreadResult(TimeRun.TakeCompletion(), this));
 	return true;
 }
 #endif
+

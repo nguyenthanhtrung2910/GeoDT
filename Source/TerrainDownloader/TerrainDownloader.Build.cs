@@ -16,7 +16,6 @@ public class TerrainDownloader : ModuleRules
 				"Landscape",
 				"LandscapeEditor",
 				"Foliage",
-				"RenderCore",
 				"UnrealEd",
 				"GDALWrapper",
 				"GDALLibrary"

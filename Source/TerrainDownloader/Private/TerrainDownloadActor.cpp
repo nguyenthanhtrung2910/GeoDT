@@ -8,6 +8,7 @@
 #include "Stages/BuildMosaic.h"
 #include "Stages/CropRaster.h"
 #include "Stages/EncodePNG.h"
+#include "Stages/SpawnLandscape.h"
 #include "Landscape.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerrainDownloadActor, Log, All);
@@ -45,10 +46,11 @@ void ATerrainDownloadActor::DownloadPNG()
 		.Then(FOpenTiles())
 		.Then(FBuildMosaic())
 		.Then(FCropRaster({.Bounds = Bounds}))
-		.Then(FEncodePNG({.bSaveToFile = bSavePNGToFile, .FilePath = FilePath}))
-		.Then(FSpawnLandscape(GetWorld(), bSpawnLandscape, bTrimLandscapePadding), EStageExecutor::GameThread);
+		.Then(FEncodePNG({.bSaveToFile = bSavePNGToFile, .FilePath = FilePath}));
 
 	bIsRunning = true;
+	CachedHeightmap.Reset();
+	bHasCachedHeightmap = false;
 	Progress = 0.0;
 	Status = TEXT("Starting terrain pipeline");
 	MinElevationMeters = MaxElevationMeters = 0.0;
@@ -64,7 +66,7 @@ void ATerrainDownloadActor::DownloadPNG()
 		}
 	});
 	ActiveRun.Emplace(MoveTemp(Pipeline).Start(Bounds, MoveTemp(Options)));
-	ActiveRun->TakeCompletion().Next([WeakThis](TTerrainResult<FSpawnLandscapeResult> Result) mutable
+	ActiveRun->TakeCompletion().Next([WeakThis](TTerrainResult<FPNGResult> Result) mutable
 	{
 		// Completion may originate on a worker; UObject properties are updated only here.
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Result = MoveTemp(Result)]() mutable
@@ -75,14 +77,7 @@ void ATerrainDownloadActor::DownloadPNG()
 			Actor->bIsRunning = false;
 			if (Result.GetStatus() == ETerrainResultStatus::Success)
 			{
-				FSpawnLandscapeResult SpawnResult = Result.TakeOutput();
-				Actor->SpawnedLandscape = SpawnResult.Landscape;
-				Actor->MinElevationMeters = SpawnResult.Encoding.MinElevationMeters;
-				Actor->MaxElevationMeters = SpawnResult.Encoding.MaxElevationMeters;
-				Actor->Progress = 1.0;
-				Actor->Status = TEXT("Terrain pipeline completed");
-				if (SpawnResult.Landscape.IsValid())
-					Actor->Status = FString::Printf(TEXT("Created Landscape: %d x %d samples"), SpawnResult.Resolution.X, SpawnResult.Resolution.Y);
+				Actor->CacheHeightmap(Result.TakeOutput());
 				UE_LOG(LogTerrainDownloadActor, Log, TEXT("%s"), *Actor->Status);
 			}
 			else if (Result.GetStatus() == ETerrainResultStatus::Failure)
@@ -96,6 +91,46 @@ void ATerrainDownloadActor::DownloadPNG()
 	});
 }
 
+void ATerrainDownloadActor::CacheHeightmap(FPNGResult Heightmap)
+{
+	check(IsInGameThread());
+	MinElevationMeters = Heightmap.Encoding.MinElevationMeters;
+	MaxElevationMeters = Heightmap.Encoding.MaxElevationMeters;
+	CachedHeightmap.Emplace(MoveTemp(Heightmap));
+	bHasCachedHeightmap = true;
+	Progress = 1.0;
+	Status = TEXT("Heightmap cached. Ready to spawn Landscape.");
+}
+
+void ATerrainDownloadActor::SpawnLandscape()
+{
+	check(IsInGameThread());
+	if (bIsRunning) return;
+	if (!CachedHeightmap.IsSet())
+	{
+		Status = TEXT("Prepare a heightmap before spawning Landscape.");
+		return;
+	}
+	FPNGResult Heightmap = MoveTemp(CachedHeightmap.GetValue());
+	CachedHeightmap.Reset();
+	bHasCachedHeightmap = false;
+	// Called directly by the editor button, outside asynchronous pipeline continuations.
+	auto Result = FSpawnLandscape(GetWorld(), true, bTrimLandscapePadding).Execute(MoveTemp(Heightmap), {});
+	if (Result.GetStatus() == ETerrainResultStatus::Success)
+	{
+		auto Output = Result.TakeOutput();
+		SpawnedLandscape = Output.Landscape;
+		Status = FString::Printf(TEXT("Created Landscape: %d x %d samples"), Output.Resolution.X, Output.Resolution.Y);
+		UE_LOG(LogTerrainDownloadActor, Log, TEXT("%s"), *Status);
+	}
+	else if (Result.GetStatus() == ETerrainResultStatus::Failure)
+	{
+		Status = Result.GetError().Message;
+		UE_LOG(LogTerrainDownloadActor, Error, TEXT("%s"), *Status);
+	}
+	else Status = TEXT("Cancelled");
+}
+
 void ATerrainDownloadActor::CancelDownload()
 {
 	if (!ActiveRun.IsSet()) return;
@@ -106,6 +141,8 @@ void ATerrainDownloadActor::CancelDownload()
 void ATerrainDownloadActor::Destroyed()
 {
 	CancelDownload();
+	CachedHeightmap.Reset();
+	bHasCachedHeightmap = false;
 	Super::Destroyed();
 }
 

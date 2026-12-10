@@ -4,8 +4,9 @@
 #include "GameFramework/Actor.h"
 #include "Pipeline/TerrainExecution.h"
 #include "TerrainTypes.h"
-#include "Stages/SpawnLandscape.h"
 #include "TerrainDownloadActor.generated.h"
+
+class ALandscape;
 
 UENUM()
 enum class ETerrainAreaInput : uint8
@@ -65,14 +66,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain|PNG", meta = (EditCondition = "bSavePNGToFile", ToolTip = "Destination PNG file. Relative paths are resolved from the project's Saved directory. An existing file is overwritten."))
 	FString OutputFilePath = TEXT("Terrain/heightmap.png");
 
-	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (ToolTip = "Create a Landscape from the encoded height buffer. Automatically fit and scale it, center X/Y at the world origin, and preserve original elevations relative to world Z=0."))
-	bool bSpawnLandscape = true;
-
-	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (EditCondition = "bSpawnLandscape", ToolTip = "Remove ceil(padding / quads per component) component rows or columns from the fitted layout. May crop real image data. Keeps at least one component per axis."))
+	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (ToolTip = "Remove ceil(padding / quads per component) component rows or columns from the fitted layout. May crop real image data. Keeps at least one component per axis."))
 	bool bTrimLandscapePadding = false;
 
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
+
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
+	bool bHasCachedHeightmap = false;
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	bool bIsRunning = false;
@@ -89,8 +90,14 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	double MaxElevationMeters = 0.0;
 
-	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Run Terrain Pipeline"))
+	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Prepare Heightmap"))
 	void DownloadPNG();
+
+	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Spawn Landscape"))
+	void SpawnLandscape();
+
+	// Game-thread handoff: take ownership of an encoded heightmap without spawning terrain.
+	void CacheHeightmap(FPNGResult Heightmap);
 
 	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Cancel Download"))
 	void CancelDownload();
@@ -99,5 +106,6 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	TOptional<TTerrainPipelineRun<FSpawnLandscapeResult>> ActiveRun;
+	TOptional<TTerrainPipelineRun<FPNGResult>> ActiveRun;
+	TOptional<FPNGResult> CachedHeightmap;
 };

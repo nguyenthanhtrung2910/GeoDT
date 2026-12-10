@@ -2,7 +2,6 @@
 
 #include "Pipeline/TerrainExecution.h"
 #include "Async/Async.h"
-#include "Async/InheritedContext.h"
 #include <tuple>
 #include <type_traits>
 
@@ -69,12 +68,8 @@ class TTerrainPipeline
             else
             {
                 auto Self = this->AsShared();
-                // Raw thread-pool work does not inherit TaskGraph context automatically.
-                UE::FInheritedContextBase InheritedContext;
-                InheritedContext.CaptureInheritedContext();
-                auto Work = [Self, Value = MoveTemp(Value), InheritedContext = MoveTemp(InheritedContext)]() mutable
+                auto Work = [Self, Value = MoveTemp(Value)]() mutable
                 {
-                    const auto InheritedScope = InheritedContext.RestoreInheritedContext();
                     if (Self->Run->Cancellation.GetToken().IsCancellationRequested())
                     {
                         Self->Finish(TTerrainResult<TOutput>::Cancelled());
@@ -104,12 +99,8 @@ class TTerrainPipeline
                             return;
                         }
                         // Next runs only after readiness, possibly inline. Never wait on a worker.
-                        // A stage may fulfill its promise on a thread without inherited context.
-                        UE::FInheritedContextBase CompletionContext;
-                        CompletionContext.CaptureInheritedContext();
-                        Result.Next([Self, CompletionContext = MoveTemp(CompletionContext)](TTerrainResult<FStageOutput> Completed) mutable
+                        Result.Next([Self](TTerrainResult<FStageOutput> Completed) mutable
                         {
-                            const auto CompletionScope = CompletionContext.RestoreInheritedContext();
                             Self->template Advance<Index + 1>(MoveTemp(Completed));
                         });
                     }
