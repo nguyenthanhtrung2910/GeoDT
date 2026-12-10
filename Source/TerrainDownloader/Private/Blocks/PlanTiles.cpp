@@ -14,7 +14,7 @@ constexpr double WorldHalf = 20037508.342789244;
 
 FPlanTiles::FPlanTiles(FTileParams Params) : Params(MoveTemp(Params)) {}
 
-TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FInput& Input, const FStageContext& Context) const
+TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FInput& Input, const FBlockContext& Context) const
 {
     using FResult = TImagePipelineResult<FOutput>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -46,9 +46,9 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FInput& Inpu
         for (int32 Column = MinColumn; Column <= MaxColumn; ++Column)
         {
             if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-            auto& Tile = TileDescriptors.Emplace_GetRef();
-            Tile.Id = {.Level = Params.Level, .Column = Column, .Row = Row};
-            Tile.Url = ServiceUrl
+            auto& [Id, Url] = TileDescriptors.Emplace_GetRef();
+            Id = {.Level = Params.Level, .Column = Column, .Row = Row};
+            Url = ServiceUrl
                 .Replace(TEXT("{z}"), *FString::FromInt(Params.Level), ESearchCase::CaseSensitive)
                 .Replace(TEXT("{x}"), *FString::FromInt(Column), ESearchCase::CaseSensitive)
                 .Replace(TEXT("{y}"), *FString::FromInt(Row), ESearchCase::CaseSensitive);

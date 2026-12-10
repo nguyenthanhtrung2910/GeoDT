@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Pipeline/ImagePipelineExecution.h"
-#include "BlockIOs.h"
+#include "Blocks/BlockContext.h"
+#include "Pipeline/BlockIOs.h"
 
 class ALandscape;
 class UWorld;
@@ -21,7 +21,7 @@ public:
 	using FOutput = FSpawnLandscapeResult;
 
 	explicit FSpawnLandscape(UWorld* World, bool bEnabled = true, bool bTrimPadding = false);
-	TImagePipelineResult<FOutput> Execute(FInput Input, const FStageContext& Context) const;
+	TImagePipelineResult<FOutput> Execute(FInput Input, const FBlockContext& Context) const;
 
 private:
 	TWeakObjectPtr<UWorld> TargetWorld;

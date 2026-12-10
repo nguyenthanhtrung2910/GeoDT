@@ -6,7 +6,7 @@ THIRD_PARTY_INCLUDES_START
 #include "gdal_utils.h"
 THIRD_PARTY_INCLUDES_END
 
-TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const FStageContext& Context)
+TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, const FBlockContext& Context)
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Pipeline/ImagePipelineExecution.h"
-#include "BlockParams.h"
+#include "Blocks/BlockContext.h"
+#include "Blocks/BlockParams.h"
 
 // Inclusive limits within the standard Slippy grid. Tile availability is separate.
 struct FTileRange
@@ -28,7 +28,7 @@ public:
 	// Clips to the Web Mercator world square. Zoom 0..30 fits our int32 tile IDs.
 	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
 
-	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FStageContext& Context) const;
+	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
 
 private:
 	FTileParams Params;

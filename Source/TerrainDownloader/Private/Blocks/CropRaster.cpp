@@ -1,6 +1,6 @@
 #include "Blocks/CropRaster.h"
 
-#include "BlockParams.h"
+#include "Blocks/BlockParams.h"
 #include "Misc/ScopeExit.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -12,7 +12,7 @@ THIRD_PARTY_INCLUDES_END
 
 FCropRaster::FCropRaster(FCropParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TImagePipelineResult<FCropRaster::FOutput> FCropRaster::Execute(const FInput& Input, const FStageContext& Context) const
+TImagePipelineResult<FCropRaster::FOutput> FCropRaster::Execute(const FInput& Input, const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	// GDALTranslate and inspection APIs only read this source handle.

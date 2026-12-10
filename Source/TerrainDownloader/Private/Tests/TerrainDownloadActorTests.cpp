@@ -5,80 +5,145 @@
 #include "Landscape.h"
 #include "Tests/AutomationEditorCommon.h"
 #include "Misc/AutomationTest.h"
-#include "UObject/UnrealType.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/FileHelper.h"
+#include "HAL/FileManager.h"
+THIRD_PARTY_INCLUDES_START
+#include "gdal.h"
+#include "cpl_vsi.h"
+THIRD_PARTY_INCLUDES_END
 
 namespace
 {
-class FWaitForTerrainActorCancellation : public IAutomationLatentCommand
+class FWaitForTerrainActor : public IAutomationLatentCommand
 {
 public:
-	FWaitForTerrainActorCancellation(UWorld* InWorld, ATerrainDownloadActor* InActor, FAutomationTestBase* InTest)
-		: World(InWorld), Actor(InActor), Test(InTest), Deadline(FPlatformTime::Seconds() + 10) {}
-
-	virtual bool Update() override
-	{
-		if (Actor->bIsRunning && FPlatformTime::Seconds() < Deadline) return false;
-		Test->TestFalse(TEXT("Pipeline finishes cancellation without blocking the editor"), Actor->bIsRunning);
-		Test->TestEqual(TEXT("Actor reports cancellation"), Actor->Status, FString(TEXT("Cancelled")));
-		Test->TestFalse(TEXT("No Landscape produced"), Actor->SpawnedLandscape.IsValid());
-		World->DestroyActor(Actor);
-		return true;
-	}
-
+    FWaitForTerrainActor(UWorld* InWorld, ATerrainDownloadActor* InActor, FAutomationTestBase* InTest,
+        bool bInExpectLandscape, FString InFixturePath = {})
+        : World(InWorld), Actor(InActor), Test(InTest), bExpectLandscape(bInExpectLandscape),
+          FixturePath(MoveTemp(InFixturePath)), Deadline(FPlatformTime::Seconds() + 10) {}
+    virtual ~FWaitForTerrainActor() override
+    {
+        if (!FixturePath.IsEmpty()) IFileManager::Get().Delete(*FixturePath);
+    }
+    virtual bool Update() override
+    {
+        if (Actor->bIsRunning && FPlatformTime::Seconds() < Deadline) return false;
+        Test->TestFalse(TEXT("Terrain creation finishes without blocking the editor"), Actor->bIsRunning);
+        if (Actor->bIsRunning) Actor->CancelDownload();
+        if (bExpectLandscape)
+        {
+            ALandscape* Landscape = Actor->SpawnedLandscape.Get();
+            if (Test->TestNotNull(TEXT("Spawn button automatically creates Landscape after preparation"), Landscape))
+            {
+                Test->TestTrue(TEXT("Landscape belongs to editor world"), Landscape->GetWorld() == World);
+                Test->TestTrue(TEXT("Elevation range reaches the actor"), Actor->MinElevationMeters < Actor->MaxElevationMeters);
+                Test->TestEqual(TEXT("Completed operation reports full progress"), Actor->Progress, 1.0);
+                const FVector Center = Landscape->GetLoadedBounds().GetCenter();
+                Test->TestTrue(TEXT("Landscape remains centered horizontally"), FMath::Abs(Center.X) < 0.01 && FMath::Abs(Center.Y) < 0.01);
+                World->DestroyActor(Landscape);
+            }
+        }
+        else
+        {
+            Test->TestEqual(TEXT("Actor reports cancellation"), Actor->Status, FString(TEXT("Cancelled")));
+            Test->TestFalse(TEXT("Cancellation prevents Landscape creation"), Actor->SpawnedLandscape.IsValid());
+        }
+        World->DestroyActor(Actor);
+        return true;
+    }
 private:
-	UWorld* World;
-	ATerrainDownloadActor* Actor;
-	FAutomationTestBase* Test;
-	double Deadline;
+    UWorld* World;
+    ATerrainDownloadActor* Actor;
+    FAutomationTestBase* Test;
+    bool bExpectLandscape;
+    FString FixturePath;
+    double Deadline;
 };
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTerrainDownloadActorTest, "GeoSim.Terrain.DownloadActor",
-	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FTerrainDownloadActorTest::RunTest(const FString&)
 {
-	UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
-	if (!TestNotNull(TEXT("Test world"), World)) return false;
-	ATerrainDownloadActor* Actor = World->SpawnActor<ATerrainDownloadActor>();
-	if (!TestNotNull(TEXT("Terrain actor spawns"), Actor))
-	{
-		return false;
-	}
-	const UFunction* Button = Actor->FindFunction(GET_FUNCTION_NAME_CHECKED(ATerrainDownloadActor, DownloadPNG));
-	TestTrue(TEXT("Download button is exposed in editor"), Button && Button->GetBoolMetaData(TEXT("CallInEditor")));
-	FPNGResult Heightmap;
-	Heightmap.Width = Heightmap.Height = 64;
-	Heightmap.HeightData.Init(32768, 64 * 64);
-	Heightmap.Bounds = {TEXT("EPSG:3857"), 0, 0, 64, 64};
-	Heightmap.Encoding = {.MinElevationMeters = 0, .MaxElevationMeters = 100};
-	Actor->CacheHeightmap(MoveTemp(Heightmap));
-	TestTrue(TEXT("Height buffer cached on actor"), Actor->bHasCachedHeightmap);
-	TestFalse(TEXT("Caching does not spawn Landscape"), Actor->SpawnedLandscape.IsValid());
-	Actor->SpawnLandscape();
-	TestFalse(TEXT("Spawning consumes the cached buffer"), Actor->bHasCachedHeightmap);
-	ALandscape* Spawned = Actor->SpawnedLandscape.Get();
-	if (TestNotNull(TEXT("Separate spawn method creates Landscape"), Spawned))
-	{
-		Actor->SpawnLandscape();
-		TestTrue(TEXT("Empty cache cannot spawn again"), Actor->SpawnedLandscape.Get() == Spawned);
-		World->DestroyActor(Spawned);
-		Actor->SpawnedLandscape.Reset();
-	}
-	TestTrue(TEXT("Existing actors default to bounds input"), Actor->AreaInput == ETerrainAreaInput::Bounds);
-	// Area mode must ignore the inactive bounds fields and use native CRS units.
-	Actor->AreaInput = ETerrainAreaInput::Area;
-	Actor->CoordinateReferenceSystem = TEXT("EPSG:2227");
-	Actor->Center = FVector2D(6300002, 2100002);
-	Actor->HalfExtent = FVector2D(1, 1);
-	Actor->Minimum = Actor->Maximum = FVector2D::ZeroVector;
-	// Cancel before the game thread can start HTTP requests; no network fixture is needed.
-	Actor->DownloadPNG();
-	TestTrue(TEXT("Starts asynchronously"), Actor->bIsRunning);
-	Actor->DownloadPNG();
-	TestTrue(TEXT("Repeated button press keeps the current run"), Actor->bIsRunning);
-	Actor->CancelDownload();
-	ADD_LATENT_AUTOMATION_COMMAND(FWaitForTerrainActorCancellation(World, Actor, this));
-	return true;
+    UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
+    if (!TestNotNull(TEXT("Test world"), World)) return false;
+    ATerrainDownloadActor* CancelledActor = World->SpawnActor<ATerrainDownloadActor>();
+    if (!TestNotNull(TEXT("Terrain actor spawns"), CancelledActor)) return false;
+    const UFunction* Button = CancelledActor->FindFunction(GET_FUNCTION_NAME_CHECKED(ATerrainDownloadActor, SpawnLandscape));
+    TestTrue(TEXT("Spawn Landscape button exposed in editor"), Button && Button->GetBoolMetaData(TEXT("CallInEditor")));
+    TestNull(TEXT("Separate heightmap preparation button removed"), CancelledActor->FindFunction(TEXT("DownloadPNG")));
+    TestTrue(TEXT("Existing actors default to bounds input"), CancelledActor->AreaInput == ETerrainAreaInput::Bounds);
+    // Area input uses native CRS units and ignores inactive bounds settings.
+    CancelledActor->AreaInput = ETerrainAreaInput::Area;
+    CancelledActor->CoordinateReferenceSystem = TEXT("EPSG:2227");
+    CancelledActor->Center = FVector2D(6300002, 2100002);
+    CancelledActor->HalfExtent = FVector2D(1, 1);
+    CancelledActor->Minimum = CancelledActor->Maximum = FVector2D::ZeroVector;
+    CancelledActor->SpawnLandscape();
+    TestTrue(TEXT("Spawn button returns while preparation is queued"), CancelledActor->bIsRunning);
+    CancelledActor->SpawnLandscape();
+    TestTrue(TEXT("Repeated press does not start another operation"), CancelledActor->bIsRunning);
+    CancelledActor->CancelDownload();
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitForTerrainActor(World, CancelledActor, this, false));
+
+    FString BaseUrl;
+    if (!FParse::Value(FCommandLine::Get(), TEXT("TerrainDownloadTestURL="), BaseUrl))
+    {
+        AddWarning(TEXT("Automatic Landscape creation integration test skipped: no TerrainDownloadTestURL."));
+        return true;
+    }
+    // The local HTTP fixture serves this generated LERC payload at /terrain.
+    const FString FixturePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("TerrainTests/PipelineTile.lerc"));
+    if (!TestTrue(TEXT("Create fixture directory"), IFileManager::Get().MakeDirectory(*FPaths::GetPath(FixturePath), true))) return false;
+    const GDALDatasetH Seed = GDALCreate(GDALGetDriverByName("MEM"), "", 4, 4, 1, GDT_Float32, nullptr);
+    if (!TestNotNull(TEXT("Create fixture raster"), Seed)) return false;
+    ON_SCOPE_EXIT { GDALClose(Seed); };
+    float Pixels[16];
+    for (int32 Index = 0; Index < 16; ++Index) Pixels[Index] = -100.0f + Index * 20.0f;
+    if (!TestTrue(TEXT("Write fixture heights"), GDALRasterIO(GDALGetRasterBand(Seed, 1), GF_Write,
+        0, 0, 4, 4, Pixels, 4, 4, GDT_Float32, 0, 0) == CE_None)) return false;
+    const FString MemoryDir = TEXT("/vsimem/TerrainWorkflow_") + FGuid::NewGuid().ToString();
+    VSIMkdir(TCHAR_TO_UTF8(*MemoryDir), 0755);
+    ON_SCOPE_EXIT { VSIRmdirRecursive(TCHAR_TO_UTF8(*MemoryDir)); };
+    const FTCHARToUTF8 RasterPath(*(MemoryDir / TEXT("fixture.mrf")));
+    const FTCHARToUTF8 DataPath(*(MemoryDir / TEXT("tile.lrc")));
+    const FTCHARToUTF8 DataOption(*(TEXT("DATANAME=") + MemoryDir / TEXT("tile.lrc")));
+    char* Options[] = {const_cast<char*>("COMPRESS=LERC"), const_cast<char*>("BLOCKSIZE=4"),
+        const_cast<char*>(DataOption.Get()), const_cast<char*>("OPTIONS=LERC_PREC=0.001"), nullptr};
+    const GDALDatasetH Encoded = GDALCreateCopy(GDALGetDriverByName("MRF"), RasterPath.Get(), Seed, FALSE, Options, nullptr, nullptr);
+    if (!TestNotNull(TEXT("Encode LERC fixture"), Encoded)) return false;
+    GDALClose(Encoded);
+    vsi_l_offset Length = 0;
+    const GByte* Buffer = VSIGetMemFileBuffer(DataPath.Get(), &Length, FALSE);
+    if (!TestTrue(TEXT("LERC bytes available"), Buffer && Length > 0 && Length <= MAX_int32)) return false;
+    TArray<uint8> Bytes;
+    Bytes.Append(Buffer, static_cast<int32>(Length));
+    if (!TestTrue(TEXT("Publish LERC fixture for local server"), FFileHelper::SaveArrayToFile(Bytes, *FixturePath))) return false;
+
+    ATerrainDownloadActor* Actor = World->SpawnActor<ATerrainDownloadActor>();
+    if (!TestNotNull(TEXT("Automatic spawn actor"), Actor)) return false;
+    Actor->CoordinateReferenceSystem = TEXT("EPSG:3857");
+    Actor->ZoomLevel = 20;
+    constexpr double WorldHalf = 20037508.342789244;
+    const double Span = 2 * WorldHalf / (int64(1) << 20);
+    Actor->Minimum = FVector2D(-WorldHalf + Span * 1.25, WorldHalf - Span * 1.75);
+    Actor->Maximum = FVector2D(-WorldHalf + Span * 1.75, WorldHalf - Span * 1.25);
+    Actor->TileUrlTemplate = BaseUrl + TEXT("/terrain");
+    Actor->bSavePNGToFile = false;
+    Actor->OutputFilePath.Empty();
+    Actor->SpawnLandscape();
+    TestTrue(TEXT("Complete operation starts asynchronously"), Actor->bIsRunning);
+    TestFalse(TEXT("Landscape is created only after preparation completes"), Actor->SpawnedLandscape.IsValid());
+    // Changes in Details during preparation must not alter the captured request.
+    Actor->TileUrlTemplate = TEXT("invalid://changed");
+    Actor->bSavePNGToFile = true;
+    Actor->SpawnLandscape();
+    ADD_LATENT_AUTOMATION_COMMAND(FWaitForTerrainActor(World, Actor, this, true, FixturePath));
+    return true;
 }
 #endif

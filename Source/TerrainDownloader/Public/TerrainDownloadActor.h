@@ -2,8 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Pipeline/ImagePipelineExecution.h"
-#include "BlockIOs.h"
+#include "Blocks/BlockContext.h"
 #include "TerrainDownloadActor.generated.h"
 
 class ALandscape;
@@ -15,7 +14,7 @@ enum class ETerrainAreaInput : uint8
 	Area UMETA(DisplayName = "GeoArea (Center / Half Extent)")
 };
 
-// Editor controls for the bounds -> tiles -> mosaic -> crop -> PNG pipeline.
+// Editor controls for downloading terrain and creating a Landscape in one operation.
 UCLASS()
 class TERRAINDOWNLOADER_API ATerrainDownloadActor : public AActor
 {
@@ -43,7 +42,7 @@ public:
 	FVector2D HalfExtent = FVector2D(0.005, 0.005);
 
 	UPROPERTY(EditAnywhere, Category = "Terrain|Tiles", meta = (ToolTip = "Standard Slippy tile URL template. Substitutes {z}, {x}, {y} without appending a path."))
-	FString TileUrlTemplate = TEXT("https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/{z}/{y}/{x}");
+	FString TileUrlTemplate;
 
 	UPROPERTY(EditAnywhere, Category = "Terrain|Tiles", meta = (ClampMin = "0", ClampMax = "30", ToolTip = "Slippy zoom level. The service must provide tiles at this level."))
 	int32 ZoomLevel = 12;
@@ -72,9 +71,6 @@ public:
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
 
-	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
-	bool bHasCachedHeightmap = false;
-
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	bool bIsRunning = false;
 
@@ -90,14 +86,8 @@ public:
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	double MaxElevationMeters = 0.0;
 
-	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Prepare Heightmap"))
-	void DownloadPNG();
-
 	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Spawn Landscape"))
 	void SpawnLandscape();
-
-	// Game-thread handoff: take ownership of an encoded heightmap without spawning terrain.
-	void CacheHeightmap(FPNGResult Heightmap);
 
 	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Cancel Download"))
 	void CancelDownload();
@@ -106,6 +96,5 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	TOptional<TTerrainPipelineRun<FPNGResult>> ActiveRun;
-	TOptional<FPNGResult> CachedHeightmap;
+	TOptional<FTerrainCancellationSource> ActiveCancellation;
 };

@@ -1,32 +1,30 @@
 #include "Blocks/DownloadTiles.h"
-#include "BlockIOs.h"
-#include "BlockParams.h"
-#include "Async/Async.h"
-#include "Containers/Ticker.h"
+#include "Pipeline/BlockIOs.h"
+#include "Blocks/BlockParams.h"
+#include "HttpManager.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Pipeline/ImagePipelineResult.h"
-#include "Pipeline/ImagePipelineExecution.h"
+#include "Blocks/BlockContext.h"
 
 namespace
 {
 using FResult = TImagePipelineResult<TArray<FTileBytes>>;
 
-// All mutable state and completion delegates are confined to the game thread.
+// Serialize mutable download state on the HTTP thread, independently of the game thread.
 // HTTP transfers themselves are asynchronous; no thread waits for network I/O.
-class FTileDownloads : public TSharedFromThis<FTileDownloads>
+class FTileDownloads : public TSharedFromThis<FTileDownloads, ESPMode::ThreadSafe>
 {
 public:
     TArray<FTileDescriptor> Descriptors;
     TArray<FTileBytes> Tiles;
     FDownloadParams Settings;
-    FStageContext Context;
+    FBlockContext Context;
     TPromise<FResult> Promise;
 
     void Start()
     {
-        check(IsInGameThread());
         if (Context.Cancellation.IsCancellationRequested())
         {
             Promise.SetValue(FResult::Cancelled());
@@ -57,14 +55,7 @@ public:
         for (int32 Index = 0; Index < Descriptors.Num(); ++Index)
             Tiles[Index].Id = Descriptors[Index].Id;
         Attempts.Init(0, Tiles.Num());
-        TWeakPtr<FTileDownloads> Weak = AsShared();
-        FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Weak](float)
-        {
-            const auto Self = Weak.Pin();
-            if (!Self || Self->Finished) return false;
-            if (Self->Context.Cancellation.IsCancellationRequested()) Self->Stop(true, {});
-            return !Self->Finished;
-        }), 0.1f);
+        ScheduleCancellationCheck();
         Pump();
     }
 
@@ -78,6 +69,18 @@ private:
     bool Cancelled = false;
     bool Finished = false;
     FImagePipelineError Error;
+
+    void ScheduleCancellationCheck()
+    {
+        TWeakPtr<FTileDownloads, ESPMode::ThreadSafe> Weak = AsShared();
+        FHttpModule::Get().GetHttpManager().AddHttpThreadTask([Weak]
+        {
+            const auto Self = Weak.Pin();
+            if (!Self || Self->Finished) return;
+            if (Self->Context.Cancellation.IsCancellationRequested()) Self->Stop(true, {});
+            if (!Self->Finished) Self->ScheduleCancellationCheck();
+        }, 0.1f);
+    }
 
     void FinishIfReady()
     {
@@ -123,13 +126,19 @@ private:
         Request->SetURL(Descriptors[Index].Url);
         Request->SetVerb(TEXT("GET"));
         Request->SetTimeout(static_cast<float>(Settings.TimeoutSeconds));
-        Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnGameThread);
+        Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
         ++Attempts[Index];
         Request->OnProcessRequestComplete().BindLambda(
             [Self = AsShared(), Index](const FHttpRequestPtr& CompletedRequest, const FHttpResponsePtr& Response,
                                        const bool bSuccess)
             {
-                Self->Complete(Index, CompletedRequest, Response, bSuccess);
+                // Some backends complete on other threads. Marshal all state changes
+                // to the HTTP thread, including callbacks invoked inline during startup.
+                FHttpModule::Get().GetHttpManager().AddHttpThreadTask(
+                    [Self, Index, CompletedRequest, Response, bSuccess]
+                    {
+                        Self->Complete(Index, CompletedRequest, Response, bSuccess);
+                    });
             });
         // Some HTTP implementations call completion inline when starting fails.
         if (!Request->ProcessRequest()) Complete(Index, Request, nullptr, false);
@@ -137,7 +146,6 @@ private:
 
     void Complete(const int32 Index, const FHttpRequestPtr& Request, const FHttpResponsePtr& Response, const bool bSuccess)
     {
-        check(IsInGameThread());
         if (const auto* Current = Active.Find(Index); !Current || *Current != Request) return;
         Active.Remove(Index);
         if (!Stopping && Context.Cancellation.IsCancellationRequested()) Stop(true, {});
@@ -180,14 +188,14 @@ private:
 
 FDownloadTiles::FDownloadTiles(FDownloadParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput Input, const FStageContext& Context) const
+TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput Input, const FBlockContext& Context) const
 {
-    auto Downloads = MakeShared<FTileDownloads>();
+    auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>();
     Downloads->Descriptors = MoveTemp(Input);
     Downloads->Settings = Settings;
     Downloads->Context = Context;
     auto Future = Downloads->Promise.GetFuture();
     // Own the tiles and context independently of this stage's lifetime.
-    AsyncTask(ENamedThreads::GameThread, [Downloads] { Downloads->Start(); });
+    FHttpModule::Get().GetHttpManager().AddHttpThreadTask([Downloads] { Downloads->Start(); });
     return Future;
 }

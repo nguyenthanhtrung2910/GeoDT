@@ -68,13 +68,13 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset& operator=(const FRasterDataset&) = delete;
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
-	FGeoBounds Bounds;
-
+	
 	void SetDataset(GDALDataset* InDataset);
 	const GDALDataset* GetDataset() const { return OwnedDataset; }
-	
 	TOptional<FImagePipelineError> AddGeoreference();
 	bool SetPointSamples();
+	
+	FGeoBounds Bounds;
 
 protected:
 	void CloseDataset();
@@ -91,6 +91,7 @@ struct TERRAINDOWNLOADER_API FMosaicDataset : FRasterDataset
 	FMosaicDataset& operator=(const FMosaicDataset&) = delete;
 	FMosaicDataset(FMosaicDataset&& Other) noexcept = default;
 	FMosaicDataset& operator=(FMosaicDataset&& Other) noexcept;
+	
 	// Retain the source datasets referenced by the VRT.
 	TArray<FRasterDataset> SourceTiles;
 };

@@ -1,4 +1,6 @@
 #include "Blocks/DownloadTiles.h"
+#include "Async/Async.h"
+#include "HAL/PlatformTLS.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
@@ -59,6 +61,33 @@ bool FDownloadTilesTest::RunTest(const FString&)
         AddWarning(TEXT("Local HTTP integration test skipped: start Fixtures/tile_server.py and pass -TerrainDownloadTestURL=http://127.0.0.1:18796"));
         return true;
     }
+    // Deliberately do not pump the game thread while real HTTP requests complete.
+    // This would time out if startup, completion, or retries still required game-thread callbacks.
+    TArray<FTileDescriptor> BlockingTiles;
+    BlockingTiles.Add({{2, 0, 1}, BaseUrl + TEXT("/one")});
+    BlockingTiles.Add({{2, 1, 1}, BaseUrl + TEXT("/two")});
+    FTerrainCancellationSource BlockingCancellation;
+    auto BlockingFuture = Async(EAsyncExecution::Thread,
+        [Tiles = MoveTemp(BlockingTiles), Token = BlockingCancellation.GetToken()]() mutable
+        {
+            // Caller chooses to wait synchronously for this asynchronous block.
+            return FDownloadTiles({}).Execute(MoveTemp(Tiles), {Token, {}}).Consume();
+        });
+    if (!TestTrue(TEXT("HTTP pipeline completes without game-thread ticks"),
+        BlockingFuture.WaitFor(FTimespan::FromSeconds(10))))
+    {
+        BlockingCancellation.Cancel();
+        return false;
+    }
+    auto BlockingResult = BlockingFuture.Consume();
+    if (TestTrue(TEXT("Blocking worker download succeeds"), BlockingResult.GetStatus() == EImagePipelineResultStatus::Success))
+    {
+        auto Tiles = BlockingResult.TakeOutput();
+        TestEqual(TEXT("Both tiles downloaded"), Tiles.Num(), 2);
+        for (const auto& Tile : Tiles)
+            TestTrue(TEXT("Downloaded bytes preserved"), Tile.DownloadedBytes == TArray<uint8>({0, 1, 2, 255}));
+    }
+
     auto Queue = [this, &BaseUrl](TArray<FString> Paths, EImagePipelineResultStatus Expected, int64 Budget, bool bCancel)
     {
         TArray<FTileDescriptor> Tiles;

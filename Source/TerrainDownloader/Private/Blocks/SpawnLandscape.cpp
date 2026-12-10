@@ -13,7 +13,7 @@ THIRD_PARTY_INCLUDES_END
 FSpawnLandscape::FSpawnLandscape(UWorld* World, bool bInEnabled, bool bInTrimPadding)
 	: TargetWorld(World), bEnabled(bInEnabled), bTrimPadding(bInTrimPadding) {}
 
-TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FStageContext& Context) const
+TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();

@@ -1,15 +1,15 @@
 #include "TerrainDownloadActor.h"
+#include "Async/Async.h"
 
-#include "BlockParams.h"
+#include "Blocks/BlockParams.h"
 #include "Components/SceneComponent.h"
 #include "Misc/Paths.h"
-#include "Pipeline/ImagePipeline.h"
+#include "Blocks/PlanTiles.h"
+#include "Blocks/DownloadTiles.h"
+#include "Blocks/OpenTiles.h"
 #include "Blocks/BuildMosaic.h"
 #include "Blocks/CropRaster.h"
-#include "Blocks/DownloadTiles.h"
 #include "Blocks/EncodePNG.h"
-#include "Blocks/OpenTiles.h"
-#include "Blocks/PlanTiles.h"
 #include "Blocks/SpawnLandscape.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerrainDownloadActor, Log, All);
@@ -20,8 +20,9 @@ ATerrainDownloadActor::ATerrainDownloadActor()
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
 }
 
-void ATerrainDownloadActor::DownloadPNG()
+void ATerrainDownloadActor::SpawnLandscape()
 {
+	check(IsInGameThread());
 	if (bIsRunning) return;
 	const FGeoBounds Bounds = AreaInput == ETerrainAreaInput::Area
 		? FGeoArea{CoordinateReferenceSystem, Center.X, Center.Y, HalfExtent.X, HalfExtent.Y}.ToBounds()
@@ -41,50 +42,117 @@ void ATerrainDownloadActor::DownloadPNG()
 		.MaxConcurrentRequests = MaxConcurrentRequests, .MaxRetries = MaxRetries,
 		.TimeoutSeconds = TimeoutSeconds, .MaxResidentBytes = static_cast<int64>(MaxDownloadedMiB) * 1024 * 1024
 	};
-	auto Pipeline = MakeTerrainPipeline<FGeoBounds>()
-		.Then(FPlanTiles({.ServiceUrl = TileUrlTemplate, .Level = ZoomLevel}))
-		.Then(FDownloadTiles(DownloadSettings), EStageExecutor::GameThread)
-		.Then(FOpenTiles())
-		.Then(FBuildMosaic())
-		.Then(FCropRaster({.Bounds = Bounds}))
-		.Then(FEncodePNG({.bSaveToFile = bSavePNGToFile, .FilePath = FilePath}));
+	const FTileParams TileSettings{.ServiceUrl = TileUrlTemplate, .Level = ZoomLevel};
+	const FPNGParams PNGSettings{.bSaveToFile = bSavePNGToFile, .FilePath = FilePath};
 
 	bIsRunning = true;
-	CachedHeightmap.Reset();
-	bHasCachedHeightmap = false;
 	Progress = 0.0;
-	Status = TEXT("Starting terrain pipeline");
+	Status = TEXT("Preparing terrain for Landscape");
 	MinElevationMeters = MaxElevationMeters = 0.0;
+	const bool bTrimPadding = bTrimLandscapePadding;
 	const TWeakObjectPtr<ATerrainDownloadActor> WeakThis(this);
-	FTerrainExecutionOptions Options;
-	// The pipeline dispatches progress delegates on the game thread.
-	Options.OnProgress = FTerrainProgressCallback::CreateLambda([WeakThis](double Fraction, const FString& Message)
+	const FTerrainProgressCallback OnProgress = FTerrainProgressCallback::CreateLambda(
+		[WeakThis](const double Fraction, const FString& Message)
 	{
-		if (ATerrainDownloadActor* Actor = WeakThis.Get(); Actor && Actor->bIsRunning)
+		if (ATerrainDownloadActor* Actor = WeakThis.Get(); Actor && Actor->bIsRunning && !Actor->IsActorBeingDestroyed())
 		{
 			Actor->Progress = Fraction;
 			Actor->Status = Message;
 		}
 	});
-	ActiveRun.Emplace(MoveTemp(Pipeline).Start(Bounds, MoveTemp(Options)));
-	ActiveRun->TakeCompletion().Next([WeakThis](TImagePipelineResult<FPNGResult> Result) mutable
+	ActiveCancellation.Emplace();
+	const FCancellationToken Cancellation = ActiveCancellation->GetToken();
+	Async(EAsyncExecution::ThreadPool,
+		[WeakThis, Bounds, Cancellation, TileSettings, DownloadSettings, PNGSettings, bTrimPadding, OnProgress]
 	{
-		// Completion may originate on a worker; UObject properties are updated only here.
-		AsyncTask(ENamedThreads::GameThread, [WeakThis, Result = MoveTemp(Result)]() mutable
+		auto Context = [&](const int32 Index)
 		{
+			return FBlockContext{.Cancellation = Cancellation, .Progress = FStageProgressReporter(OnProgress, Index, 7)};
+		};
+		// These blocks run on this worker. Only the download returns a future to wait for.
+		auto PrepareHeightmap = [&]() -> TImagePipelineResult<FPNGResult>
+		{
+			using FResult = TImagePipelineResult<FPNGResult>;
+			if (Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+			auto Planned = FPlanTiles(TileSettings).Execute(Bounds, Context(0));
+			if (Planned.GetStatus() == EImagePipelineResultStatus::Failure) return FResult::Failure(Planned.GetError());
+			if (Planned.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested())
+				return FResult::Cancelled();
+
+			auto DownloadFuture = FDownloadTiles(DownloadSettings).Execute(Planned.TakeOutput(), Context(1));
+			if (!DownloadFuture.IsValid()) 
+				return FResult::Failure({
+					.Code = TEXT("InvalidFuture"), .Message = TEXT("Download block returned an invalid future.")
+				});
+			auto Downloaded = DownloadFuture.Consume();
+			if (Downloaded.GetStatus() == EImagePipelineResultStatus::Failure) 
+				return FResult::Failure(Downloaded.GetError());
+			if (Downloaded.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
+				return FResult::Cancelled();
+
+			auto Opened = FOpenTiles::Execute(Downloaded.TakeOutput(), Context(2));
+			if (Opened.GetStatus() == EImagePipelineResultStatus::Failure) 
+				return FResult::Failure(Opened.GetError());
+			if (Opened.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
+				return FResult::Cancelled();
+
+			auto Mosaicked = FBuildMosaic::Execute(Opened.TakeOutput(), Context(3));
+			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Failure) 
+				return FResult::Failure(Mosaicked.GetError());
+			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
+				return FResult::Cancelled();
+
+			auto Mosaic = Mosaicked.TakeOutput();
+			auto Cropped = FCropRaster({.Bounds = Bounds}).Execute(Mosaic, Context(4));
+			Mosaic = FMosaicDataset{};
+			if (Cropped.GetStatus() == EImagePipelineResultStatus::Failure) 
+				return FResult::Failure(Cropped.GetError());
+			if (Cropped.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
+				return FResult::Cancelled();
+
+			auto Raster = Cropped.TakeOutput();
+			auto Encoded = FEncodePNG(PNGSettings).Execute(Raster, Context(5));
+			if (Encoded.GetStatus() == EImagePipelineResultStatus::Failure) 
+				return Encoded;
+			if (Cancellation.IsCancellationRequested()) 
+				return FResult::Cancelled();
+			return Encoded;
+		};
+		auto HeightmapResult = PrepareHeightmap();
+		// Run during a normal game-thread tick so renderer tasks inherit the current frame's
+		// FAppTime, rather than the thread-pool worker's missing inherited context.
+		Async(EAsyncExecution::TaskGraphMainTick,
+			[WeakThis, Cancellation, bTrimPadding, OnProgress, HeightmapResult = MoveTemp(HeightmapResult)]() mutable
+		{
+			check(IsInGameThread());
 			ATerrainDownloadActor* Actor = WeakThis.Get();
-			if (!Actor) return;
-			Actor->ActiveRun.Reset();
+			if (!Actor || Actor->IsActorBeingDestroyed()) return;
+			auto Spawn = [&]() -> TImagePipelineResult<FSpawnLandscapeResult>
+			{
+				using FResult = TImagePipelineResult<FSpawnLandscapeResult>;
+				if (HeightmapResult.GetStatus() == EImagePipelineResultStatus::Failure) 
+					return FResult::Failure(HeightmapResult.GetError());
+				if (HeightmapResult.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
+					return FResult::Cancelled();
+				return FSpawnLandscape(Actor->GetWorld(), true, bTrimPadding).Execute(HeightmapResult.TakeOutput(),
+					{.Cancellation = Cancellation, .Progress = FStageProgressReporter(OnProgress, 6, 7)});
+			};
+			auto Result = Spawn();
+			Actor->ActiveCancellation.Reset();
 			Actor->bIsRunning = false;
 			if (Result.GetStatus() == EImagePipelineResultStatus::Success)
 			{
-				Actor->CacheHeightmap(Result.TakeOutput());
+				auto [Landscape, Resolution, Encoding] = Result.TakeOutput();
+				Actor->SpawnedLandscape = Landscape;
+				Actor->MinElevationMeters = Encoding.MinElevationMeters;
+				Actor->MaxElevationMeters = Encoding.MaxElevationMeters;
+				Actor->Progress = 1.0;
+				Actor->Status = FString::Printf(TEXT("Created Landscape: %d x %d samples"), Resolution.X, Resolution.Y);
 				UE_LOG(LogTerrainDownloadActor, Log, TEXT("%s"), *Actor->Status);
 			}
 			else if (Result.GetStatus() == EImagePipelineResultStatus::Failure)
 			{
-				const FImagePipelineError& Error = Result.GetError();
-				Actor->Status = FString::Printf(TEXT("%s: %s"), *Error.Code.ToString(), *Error.Message);
+				Actor->Status = FString::Printf(TEXT("%s: %s"), *Result.GetError().Code.ToString(), *Result.GetError().Message);
 				UE_LOG(LogTerrainDownloadActor, Error, TEXT("%s"), *Actor->Status);
 			}
 			else Actor->Status = TEXT("Cancelled");
@@ -92,63 +160,21 @@ void ATerrainDownloadActor::DownloadPNG()
 	});
 }
 
-void ATerrainDownloadActor::CacheHeightmap(FPNGResult Heightmap)
-{
-	check(IsInGameThread());
-	MinElevationMeters = Heightmap.Encoding.MinElevationMeters;
-	MaxElevationMeters = Heightmap.Encoding.MaxElevationMeters;
-	CachedHeightmap.Emplace(MoveTemp(Heightmap));
-	bHasCachedHeightmap = true;
-	Progress = 1.0;
-	Status = TEXT("Heightmap cached. Ready to spawn Landscape.");
-}
-
-void ATerrainDownloadActor::SpawnLandscape()
-{
-	check(IsInGameThread());
-	if (bIsRunning) return;
-	if (!CachedHeightmap.IsSet())
-	{
-		Status = TEXT("Prepare a heightmap before spawning Landscape.");
-		return;
-	}
-	FPNGResult Heightmap = MoveTemp(CachedHeightmap.GetValue());
-	CachedHeightmap.Reset();
-	bHasCachedHeightmap = false;
-	// Called directly by the editor button, outside asynchronous pipeline continuations.
-	auto Result = FSpawnLandscape(GetWorld(), true, bTrimLandscapePadding).Execute(MoveTemp(Heightmap), {});
-	if (Result.GetStatus() == EImagePipelineResultStatus::Success)
-	{
-		auto Output = Result.TakeOutput();
-		SpawnedLandscape = Output.Landscape;
-		Status = FString::Printf(TEXT("Created Landscape: %d x %d samples"), Output.Resolution.X, Output.Resolution.Y);
-		UE_LOG(LogTerrainDownloadActor, Log, TEXT("%s"), *Status);
-	}
-	else if (Result.GetStatus() == EImagePipelineResultStatus::Failure)
-	{
-		Status = Result.GetError().Message;
-		UE_LOG(LogTerrainDownloadActor, Error, TEXT("%s"), *Status);
-	}
-	else Status = TEXT("Cancelled");
-}
-
 void ATerrainDownloadActor::CancelDownload()
 {
-	if (!ActiveRun.IsSet()) return;
-	ActiveRun->Cancel();
-	Status = TEXT("Cancelling terrain pipeline");
+	if (!ActiveCancellation.IsSet()) return;
+	ActiveCancellation->Cancel();
+	Status = TEXT("Cancelling terrain creation");
 }
 
 void ATerrainDownloadActor::Destroyed()
 {
 	CancelDownload();
-	CachedHeightmap.Reset();
-	bHasCachedHeightmap = false;
 	Super::Destroyed();
 }
 
 void ATerrainDownloadActor::BeginDestroy()
 {
-	if (ActiveRun.IsSet()) ActiveRun->Cancel();
+	if (ActiveCancellation.IsSet()) ActiveCancellation->Cancel();
 	Super::BeginDestroy();
 }

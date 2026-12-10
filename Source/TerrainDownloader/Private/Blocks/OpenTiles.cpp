@@ -8,7 +8,7 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_vsi.h"
 THIRD_PARTY_INCLUDES_END
 
-TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput Input, const FStageContext& Context)
+TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput Input, const FBlockContext& Context)
 {
     using FResult = TImagePipelineResult<FOutput>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -32,7 +32,7 @@ TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput Input, cons
     return FResult::Success(MoveTemp(Output));
 }
 
-TOptional<FImagePipelineError> FOpenTiles::FillDataset(FRasterDataset& Tile, FTileBytes& Bytes, const FStageContext& Context)
+TOptional<FImagePipelineError> FOpenTiles::FillDataset(FRasterDataset& Tile, FTileBytes& Bytes, const FBlockContext& Context)
 {
     if (Bytes.DownloadedBytes.IsEmpty() || Tile.GetDataset())
         return FImagePipelineError{
