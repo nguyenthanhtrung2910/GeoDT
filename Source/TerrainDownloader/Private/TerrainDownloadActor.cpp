@@ -46,7 +46,7 @@ void ATerrainDownloadActor::DownloadPNG()
 		.Then(FBuildMosaic())
 		.Then(FCropRaster({.Bounds = Bounds}))
 		.Then(FEncodePNG({.bSaveToFile = bSavePNGToFile, .FilePath = FilePath}))
-		.Then(FSpawnLandscape(GetWorld(), bSpawnLandscape), EStageExecutor::GameThread);
+		.Then(FSpawnLandscape(GetWorld(), bSpawnLandscape, bTrimLandscapePadding), EStageExecutor::GameThread);
 
 	bIsRunning = true;
 	Progress = 0.0;

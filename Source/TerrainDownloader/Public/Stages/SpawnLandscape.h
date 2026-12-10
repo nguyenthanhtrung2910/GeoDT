@@ -20,10 +20,11 @@ public:
 	using FInput = FPNGResult;
 	using FOutput = FSpawnLandscapeResult;
 
-	explicit FSpawnLandscape(UWorld* World, bool bEnabled = true);
+	explicit FSpawnLandscape(UWorld* World, bool bEnabled = true, bool bTrimPadding = false);
 	TTerrainResult<FOutput> Execute(FInput Input, const FStageContext& Context) const;
 
 private:
 	TWeakObjectPtr<UWorld> TargetWorld;
 	bool bEnabled;
+	bool bTrimPadding;
 };

@@ -38,6 +38,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		Input.FilePath = TEXT("heightmap.png");
 		Input.Encoding = {.MinElevationMeters = -100, .MaxElevationMeters = 3000};
 		const FHeightEncoding ExpectedEncoding = Input.Encoding;
+		const FGeoBounds SourceBounds = Input.Bounds;
 		auto Result = Stage.Execute(MoveTemp(Input), {});
 		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == ETerrainResultStatus::Success)) return false;
 		auto Output = Result.TakeOutput();
@@ -104,6 +105,31 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		}
 		else
 			TestTrue(TEXT("Auto-fit extends constant edge heights"), Readback.Contains(ExpectedHeights[0]) && !Readback.Contains(0));
+		FPNGResult TrimInput;
+		TrimInput.Width = Size.X;
+		TrimInput.Height = Size.Y;
+		TrimInput.Bounds = SourceBounds;
+		TrimInput.Encoding = ExpectedEncoding;
+		TrimInput.HeightData = ExpectedHeights;
+		auto TrimResult = FSpawnLandscape(World, true, true).Execute(MoveTemp(TrimInput), {});
+		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == ETerrainResultStatus::Success))
+		{
+			auto TrimOutput = TrimResult.TakeOutput();
+			ALandscape* Trimmed = TrimOutput.Landscape.Get();
+			if (TestNotNull(TEXT("Trimmed Landscape"), Trimmed))
+			{
+				const int32 Quads = Landscape->ComponentSizeQuads;
+				const int32 RemoveX = FMath::DivideAndRoundUp(FMath::Max(Output.Resolution.X - Size.X, 0), Quads);
+				const int32 RemoveY = FMath::DivideAndRoundUp(FMath::Max(Output.Resolution.Y - Size.Y, 0), Quads);
+				TestEqual(TEXT("Trimmed columns use ceiling of padding"), Trimmed->ComputeComponentCounts().X, FMath::Max(Components.X - RemoveX, 1));
+				TestEqual(TEXT("Trimmed rows use ceiling of padding"), Trimmed->ComputeComponentCounts().Y, FMath::Max(Components.Y - RemoveY, 1));
+				TestTrue(TEXT("Trimming preserves sample spacing and elevation scale"), Trimmed->GetActorScale3D().Equals(Scale));
+				const FVector TrimCenter = Trimmed->GetLoadedBounds().GetCenter();
+				TestTrue(TEXT("Trimmed Landscape remains horizontally centered"), FMath::Abs(TrimCenter.X) < 0.01 && FMath::Abs(TrimCenter.Y) < 0.01);
+				TestEqual(TEXT("Trimming preserves sea-level offset"), Trimmed->GetActorLocation().Z, Location.Z);
+				World->DestroyActor(Trimmed);
+			}
+		}
 		World->DestroyActor(Landscape);
 	}
 	FPNGResult Invalid;

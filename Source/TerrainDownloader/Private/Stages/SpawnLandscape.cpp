@@ -10,7 +10,8 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-FSpawnLandscape::FSpawnLandscape(UWorld* World, bool bInEnabled) : TargetWorld(World), bEnabled(bInEnabled) {}
+FSpawnLandscape::FSpawnLandscape(UWorld* World, bool bInEnabled, bool bInTrimPadding)
+	: TargetWorld(World), bEnabled(bInEnabled), bTrimPadding(bInTrimPadding) {}
 
 TTerrainResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FStageContext& Context) const
 {
@@ -63,6 +64,19 @@ TTerrainResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, 
 	FLandscapeImportHelper::ChooseBestComponentSizeForImport(Input.Width, Input.Height,
 		QuadsPerSection, SectionsPerComponent, Components);
 	const int64 QuadsPerComponent = static_cast<int64>(QuadsPerSection) * SectionsPerComponent;
+	if (bTrimPadding && QuadsPerComponent > 0)
+	{
+		// Padding is measured in vertex intervals (quads). Round up to whole components.
+		// A rounded-up removal may also crop image samples; retain at least one component.
+		auto Trim = [QuadsPerComponent](int32 Count, int32 ImageSize)
+		{
+			const int64 Gap = FMath::Max<int64>(int64(Count) * QuadsPerComponent + 1 - ImageSize, 0);
+			const int64 Remove = FMath::DivideAndRoundUp(Gap, QuadsPerComponent);
+			return static_cast<int32>(FMath::Max<int64>(int64(Count) - Remove, 1));
+		};
+		Components.X = Trim(Components.X, Input.Width);
+		Components.Y = Trim(Components.Y, Input.Height);
+	}
 	const int64 Width = static_cast<int64>(Components.X) * QuadsPerComponent + 1;
 	const int64 Height = static_cast<int64>(Components.Y) * QuadsPerComponent + 1;
 	if (Components.X <= 0 || Components.Y <= 0 || Width <= 1 || Height <= 1
@@ -72,7 +86,7 @@ TTerrainResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, 
 			.Message = TEXT("Cannot fit the heightmap into a supported Landscape layout.")
 		});
 	TArray<uint16> Heights;
-	// Use Unreal's normal import fit: center and extend edge samples as needed.
+	// Center the image: extend edges for larger layouts, crop edges for smaller ones.
 	FLandscapeImportHelper::TransformHeightmapImportData(Input.HeightData, Heights,
 		FLandscapeImportResolution(Input.Width, Input.Height), FLandscapeImportResolution(Width, Height),
 		ELandscapeImportTransformType::ExpandCentered);

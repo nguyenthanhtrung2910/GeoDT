@@ -68,6 +68,9 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (ToolTip = "Create a Landscape from the encoded height buffer. Automatically fit and scale it, center X/Y at the world origin, and preserve original elevations relative to world Z=0."))
 	bool bSpawnLandscape = true;
 
+	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (EditCondition = "bSpawnLandscape", ToolTip = "Remove ceil(padding / quads per component) component rows or columns from the fitted layout. May crop real image data. Keeps at least one component per axis."))
+	bool bTrimLandscapePadding = false;
+
 	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
 
