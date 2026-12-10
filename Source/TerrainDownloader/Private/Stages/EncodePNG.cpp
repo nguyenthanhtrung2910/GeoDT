@@ -20,19 +20,23 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 		return FResult::Failure({
 			.Code = TEXT("InvalidRaster"), .Message = TEXT("PNG height encoding requires a single-band dataset.")
 		});
-	if (Settings.FilePath.IsEmpty())
+	if (Settings.bSaveToFile && Settings.FilePath.IsEmpty())
 		return FResult::Failure({
 			.Code = TEXT("InvalidPNGPath"), .Message = TEXT("A destination PNG file path is required.")
 		});
-	const FString FilePath = FPaths::ConvertRelativePathToFull(Settings.FilePath);
-	if (!IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true))
+	const FString FilePath = Settings.bSaveToFile ? FPaths::ConvertRelativePathToFull(Settings.FilePath) : FString();
+	if (Settings.bSaveToFile && !IFileManager::Get().MakeDirectory(*FPaths::GetPath(FilePath), true))
 		return FResult::Failure({
 			.Code = TEXT("PNGDirectoryFailed"), .Message = TEXT("Cannot create the PNG output directory.")
 		});
 	const int32 Width = GDALGetRasterXSize(Input.Dataset);
 	const int32 Height = GDALGetRasterYSize(Input.Dataset);
+	const int64 PixelCount = int64(Width) * Height;
+	if (PixelCount <= 0 || PixelCount > MAX_int32)
+		return FResult::Failure({.Code = TEXT("InvalidHeightBufferSize"), .Message = TEXT("The height raster exceeds the sample buffer limit.")});
 	const GDALDriverH MemoryDriver = GDALGetDriverByName("MEM");
-	if (const GDALDriverH PNGDriver = GDALGetDriverByName("PNG"); !MemoryDriver || !PNGDriver)
+	const GDALDriverH PNGDriver = Settings.bSaveToFile ? GDALGetDriverByName("PNG") : nullptr;
+	if (!MemoryDriver || (Settings.bSaveToFile && !PNGDriver))
 		return FResult::Failure({.Code = TEXT("MissingPNGDriver"), .Message = TEXT("GDAL MEM and PNG drivers are required.")});
 	const GDALDatasetH Prepared = GDALCreate(MemoryDriver, "", Width, Height, 1, GDT_Float64, nullptr);
 	if (!Prepared)
@@ -97,12 +101,13 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 		});
 	auto Number = [](double Value) { return FString::Printf(TEXT("%.17g"), Value); };
 	// GDAL scales valid heights to 1..65535; constant rasters use 1.
-	// Source NaN NoData is skipped and filled with output NoData zero.
+	// Source NaN NoData is skipped, leaving zero. Omit output NoData metadata:
+	// PNG encodes it as transparency, which is unsuitable for a Landscape heightmap.
 	const TArray<FString> Arguments{
-		TEXT("-of"), TEXT("PNG"), TEXT("-ot"), TEXT("UInt16"),
+		TEXT("-of"), TEXT("MEM"), TEXT("-ot"), TEXT("UInt16"),
 		TEXT("-scale"), Number(Encoding.MinElevationMeters), Number(Encoding.MaxElevationMeters),
 		TEXT("1"), Range == 0 ? TEXT("1") : TEXT("65535"),
-		TEXT("-a_nodata"), TEXT("0"), TEXT("-mask"), TEXT("none")
+		TEXT("-a_nodata"), TEXT("none"), TEXT("-mask"), TEXT("none")
 	};
 	char** Argv = nullptr;
 	for (const FString& Argument : Arguments) Argv = CSLAddString(Argv, TCHAR_TO_UTF8(*Argument));
@@ -111,24 +116,41 @@ TTerrainResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, con
 	if (!Options)
 		return FResult::Failure({.Code = TEXT("PNGOptionsFailed"), .Message = TEXT("Cannot initialize PNG encoding options.")});
 	ON_SCOPE_EXIT { GDALTranslateOptionsFree(Options); };
-	const FTCHARToUTF8 Path(*FilePath);
 	auto Cancellation = Context.Cancellation;
 	GDALTranslateOptionsSetProgress(Options, [](double, const char*, void* UserData) -> int
 	{
 		return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
 	}, &Cancellation);
 	int UsageError = FALSE;
-	const GDALDatasetH PNG = GDALTranslate(Path.Get(), Prepared, Options, &UsageError);
-	const CPLErr CloseResult = PNG ? GDALClose(PNG) : CE_Failure;
+	const GDALDatasetH Encoded = GDALTranslate("", Prepared, Options, &UsageError);
+	ON_SCOPE_EXIT { if (Encoded) GDALClose(Encoded); };
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!PNG || UsageError || CloseResult != CE_None)
-		return FResult::Failure({.Code = TEXT("PNGEncodingFailed"), .Message = TEXT("Cannot encode the heightmap as PNG.")});
+	if (!Encoded || UsageError)
+		return FResult::Failure({.Code = TEXT("PNGEncodingFailed"), .Message = TEXT("Cannot encode UInt16 height samples.")});
 	FOutput Output;
+	Output.HeightData.SetNumUninitialized(static_cast<int32>(PixelCount));
+	if (GDALRasterIO(GDALGetRasterBand(Encoded, 1), GF_Read, 0, 0, Width, Height,
+		Output.HeightData.GetData(), Width, Height, GDT_UInt16, 0, 0) != CE_None)
+		return FResult::Failure({.Code = TEXT("HeightBufferReadFailed"), .Message = TEXT("Cannot read the encoded height samples.")});
+	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+	if (Settings.bSaveToFile)
+	{
+		const FTCHARToUTF8 Path(*FilePath);
+		const GDALDatasetH PNG = GDALCreateCopy(PNGDriver, Path.Get(), Encoded, TRUE, nullptr,
+			[](double, const char*, void* UserData) -> int
+			{
+				return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
+			}, &Cancellation);
+		const CPLErr CloseResult = PNG ? GDALClose(PNG) : CE_Failure;
+		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+		if (!PNG || CloseResult != CE_None)
+			return FResult::Failure({.Code = TEXT("PNGWriteFailed"), .Message = TEXT("Cannot save the encoded heightmap as PNG.")});
+	}
 	Output.FilePath = FilePath;
 	Output.Bounds = Input.Bounds;
 	Output.Width = Width;
 	Output.Height = Height;
 	Output.Encoding = Encoding;
-	Context.Progress.Report(1.0, TEXT("Wrote PNG file"));
+	Context.Progress.Report(1.0, Settings.bSaveToFile ? TEXT("Prepared height samples and saved PNG") : TEXT("Prepared height samples in memory"));
 	return FResult::Success(MoveTemp(Output));
 }

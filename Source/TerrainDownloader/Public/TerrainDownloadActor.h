@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "Pipeline/TerrainExecution.h"
 #include "TerrainTypes.h"
+#include "Stages/SpawnLandscape.h"
 #include "TerrainDownloadActor.generated.h"
 
 UENUM()
@@ -58,8 +59,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Terrain|Download", meta = (ClampMin = "1", ToolTip = "Limit for retained downloaded payloads in MiB; decoded datasets use additional memory."))
 	int32 MaxDownloadedMiB = 256;
 
-	UPROPERTY(EditAnywhere, Category = "Terrain|PNG", meta = (ToolTip = "Destination PNG file. Relative paths are resolved from the project's Saved directory. An existing file is overwritten."))
+	UPROPERTY(EditAnywhere, Category = "Terrain|PNG", meta = (ToolTip = "Save the encoded height samples to PNG as well as returning them in memory."))
+	bool bSavePNGToFile = true;
+
+	UPROPERTY(EditAnywhere, Category = "Terrain|PNG", meta = (EditCondition = "bSavePNGToFile", ToolTip = "Destination PNG file. Relative paths are resolved from the project's Saved directory. An existing file is overwritten."))
 	FString OutputFilePath = TEXT("Terrain/heightmap.png");
+
+	UPROPERTY(EditAnywhere, Category = "Terrain|Landscape", meta = (ToolTip = "Create a Landscape from the encoded height buffer. Automatically fit and scale it, center X/Y at the world origin, and preserve original elevations relative to world Z=0."))
+	bool bSpawnLandscape = true;
+
+	UPROPERTY(VisibleInstanceOnly, Transient, Category = "Terrain|Landscape")
+	TWeakObjectPtr<ALandscape> SpawnedLandscape;
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	bool bIsRunning = false;
@@ -71,15 +81,12 @@ public:
 	FString Status = TEXT("Ready");
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
-	FString LastOutputFilePath;
-
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	double MinElevationMeters = 0.0;
 
 	UPROPERTY(VisibleAnywhere, Transient, Category = "Terrain|Status")
 	double MaxElevationMeters = 0.0;
 
-	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Download PNG"))
+	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Run Terrain Pipeline"))
 	void DownloadPNG();
 
 	UFUNCTION(CallInEditor, Category = "Terrain", meta = (DisplayName = "Cancel Download"))
@@ -89,5 +96,5 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	TOptional<TTerrainPipelineRun<FPNGResult>> ActiveRun;
+	TOptional<TTerrainPipelineRun<FSpawnLandscapeResult>> ActiveRun;
 };

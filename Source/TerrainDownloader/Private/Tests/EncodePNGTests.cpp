@@ -4,6 +4,7 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
+#include "Misc/FileHelper.h"
 #include "HAL/FileManager.h"
 #include <limits>
 THIRD_PARTY_INCLUDES_START
@@ -47,9 +48,34 @@ bool FEncodePNGTest::RunTest(const FString&)
 	TestTrue(TEXT("Read PNG samples"), GDALRasterIO(Band, GF_Read, 0, 0, 8, 1, Pixels, 8, 1, GDT_UInt16, 0, 0) == CE_None);
 	const uint16 Expected[] = {1, 16385, 32768, 49152, 65535, 0, 0, 0};
 	for (int32 Index = 0; Index < 8; ++Index) TestEqual(FString::Printf(TEXT("Encoded sample %d"), Index), Pixels[Index], Expected[Index]);
+	if (TestEqual(TEXT("Returned height buffer size"), Output.HeightData.Num(), 8))
+		for (int32 Index = 0; Index < 8; ++Index)
+			TestEqual(TEXT("Height buffer matches saved PNG"), Output.HeightData[Index], Pixels[Index]);
+	const FString UnusedPath = FilePath + TEXT(".unused.png");
+	auto MemoryResult = FEncodePNG({.bSaveToFile = false, .FilePath = UnusedPath}).Execute(Crop, {});
+	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == ETerrainResultStatus::Success))
+	{
+		auto MemoryOutput = MemoryResult.TakeOutput();
+		TestTrue(TEXT("Memory samples match serialized samples"), MemoryOutput.HeightData == Output.HeightData);
+		TestTrue(TEXT("No serialized path returned"), MemoryOutput.FilePath.IsEmpty());
+		TestFalse(TEXT("No file created when saving disabled"), FPaths::FileExists(UnusedPath));
+		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.Encoding.MaxElevationMeters, Output.Encoding.MaxElevationMeters);
+	}
+	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodePNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == ETerrainResultStatus::Success);
 	int HasNoData = FALSE;
-	TestEqual(TEXT("Zero is NoData"), GDALGetRasterNoDataValue(Band, &HasNoData), 0.0);
-	TestTrue(TEXT("PNG carries NoData"), HasNoData != FALSE);
+	GDALGetRasterNoDataValue(Band, &HasNoData);
+	TestTrue(TEXT("No PNG transparency from NoData metadata"), HasNoData == FALSE);
+	TArray<uint8> PNGBytes;
+	if (!TestTrue(TEXT("Read PNG header"), FFileHelper::LoadFileToArray(PNGBytes, *FilePath) && PNGBytes.Num() >= 33)) return false;
+	TestEqual(TEXT("PNG bit depth"), PNGBytes[24], uint8(16));
+	TestEqual(TEXT("PNG grayscale color type without alpha"), PNGBytes[25], uint8(0));
+	for (int64 Offset = 8; Offset + 12 <= PNGBytes.Num();)
+	{
+		const uint32 Length = uint32(PNGBytes[Offset]) << 24 | uint32(PNGBytes[Offset + 1]) << 16
+			| uint32(PNGBytes[Offset + 2]) << 8 | uint32(PNGBytes[Offset + 3]);
+		TestFalse(TEXT("No tRNS transparency chunk"), FMemory::Memcmp(PNGBytes.GetData() + Offset + 4, "tRNS", 4) == 0);
+		Offset += int64(Length) + 12;
+	}
 	FCroppedMosaic Constant;
 	Constant.Dataset = static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr));
 	if (!TestNotNull(TEXT("Constant fixture"), Constant.Dataset)) return false;
@@ -64,6 +90,7 @@ bool FEncodePNGTest::RunTest(const FString&)
 		auto ConstantOutput = ConstantResult.TakeOutput();
 		TestEqual(TEXT("Constant minimum"), ConstantOutput.Encoding.MinElevationMeters, 42.0);
 		TestEqual(TEXT("Constant maximum"), ConstantOutput.Encoding.MaxElevationMeters, 42.0);
+		TestTrue(TEXT("Constant sample buffer"), ConstantOutput.HeightData == TArray<uint16>({1}));
 		GDALDatasetH ConstantPNG = GDALOpen(TCHAR_TO_UTF8(*ConstantPath), GA_ReadOnly);
 		if (TestNotNull(TEXT("Constant PNG opens"), ConstantPNG))
 		{

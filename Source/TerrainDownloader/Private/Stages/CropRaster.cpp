@@ -51,9 +51,13 @@ TTerrainResult<FCropRaster::FOutput> FCropRaster::Execute(const FInput& Input, c
 	double Transform[6];
 	if (GDALGetGeoTransform(Crop.Dataset, Transform) != CE_None)
 		return FResult::Failure({.Code = TEXT("CropGeoreferenceFailed"), .Message = TEXT("Cannot read the cropped dataset georeferencing.")});
-	// Report actual pixel-aligned bounds in the retained mosaic CRS.
-	Crop.Bounds = {UTF8_TO_TCHAR(GDALGetProjectionRef(Crop.Dataset)), Transform[0],
-		Transform[3] + Crop.Height * Transform[5], Transform[0] + Crop.Width * Transform[1], Transform[3]};
+	// Raster bounds always stay in the source CRS. Settings.Bounds is only the
+	// requested window; its CRS never becomes the output raster's CRS.
+	Crop.Bounds = Input.Bounds;
+	Crop.Bounds.MinX = Transform[0];
+	Crop.Bounds.MinY = Transform[3] + Crop.Height * Transform[5];
+	Crop.Bounds.MaxX = Transform[0] + Crop.Width * Transform[1];
+	Crop.Bounds.MaxY = Transform[3];
 	Context.Progress.Report(1.0, TEXT("Cropped mosaic into memory"));
 	return FResult::Success(MoveTemp(Crop));
 }

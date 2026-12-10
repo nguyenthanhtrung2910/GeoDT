@@ -18,7 +18,7 @@ public:
 		if (Actor->bIsRunning && FPlatformTime::Seconds() < Deadline) return false;
 		Test->TestFalse(TEXT("Pipeline finishes cancellation without blocking the editor"), Actor->bIsRunning);
 		Test->TestEqual(TEXT("Actor reports cancellation"), Actor->Status, FString(TEXT("Cancelled")));
-		Test->TestTrue(TEXT("No PNG produced"), Actor->LastOutputFilePath.IsEmpty());
+		Test->TestFalse(TEXT("No Landscape produced"), Actor->SpawnedLandscape.IsValid());
 		World->DestroyWorld(false);
 		return true;
 	}

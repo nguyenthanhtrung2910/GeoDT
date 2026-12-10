@@ -54,6 +54,7 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
 
+	// Source raster CRS and its coordinate units, independent of the requested input CRS.
 	FGeoBounds Bounds;
 	GDALDataset* Dataset = nullptr;
 
@@ -111,7 +112,12 @@ struct FHeightEncoding
 
 struct FPNGResult
 {
+	// Uncompressed UInt16 samples in row-major order, starting at the top-left.
+	// Valid heights use 1..65535; zero is missing data. Ready for a Landscape stage.
+	TArray<uint16> HeightData;
+	// Empty when file serialization was disabled.
 	FString FilePath;
+	// Inherited from the cropped source raster, not from the user's requested bounds.
 	FGeoBounds Bounds;
 	int32 Width = 0;
 	int32 Height = 0;

@@ -3,7 +3,7 @@
 #include "Pipeline/TerrainExecution.h"
 #include "TerrainSettings.h"
 
-// Write UInt16 PNG using the cropped raster's valid elevation range; zero is missing data.
+// Produce UInt16 heights and optionally save PNG; use the crop's range and zero for NoData.
 class TERRAINDOWNLOADER_API FEncodePNG
 {
 public:

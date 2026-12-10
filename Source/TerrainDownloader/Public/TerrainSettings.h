@@ -19,11 +19,14 @@ struct FDownloadSettings
 
 struct FCropSettings
 {
-	// Requested crop extent and CRS; coordinates are in this CRS's native units.
+	// Requested input bounds and their CRS. Used only to select the source window;
+	// cropped raster bounds retain the mosaic's CRS and coordinate units.
 	FGeoBounds Bounds;
 };
 
 struct FPNGSettings
 {
+	// Always return height samples; optionally also serialize them to a PNG file.
+	bool bSaveToFile = true;
 	FString FilePath;
 };

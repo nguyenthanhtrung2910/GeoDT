@@ -8,6 +8,7 @@
 #include "Stages/BuildMosaic.h"
 #include "Stages/CropRaster.h"
 #include "Stages/EncodePNG.h"
+#include "Landscape.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerrainDownloadActor, Log, All);
 
@@ -23,7 +24,7 @@ void ATerrainDownloadActor::DownloadPNG()
 	const FGeoBounds Bounds = AreaInput == ETerrainAreaInput::Area
 		? FGeoArea{CoordinateReferenceSystem, Center.X, Center.Y, HalfExtent.X, HalfExtent.Y}.ToBounds()
 		: FGeoBounds{CoordinateReferenceSystem, Minimum.X, Minimum.Y, Maximum.X, Maximum.Y};
-	if (!Bounds.IsValid() || TileUrlTemplate.IsEmpty() || OutputFilePath.IsEmpty()
+	if (!Bounds.IsValid() || TileUrlTemplate.IsEmpty() || (bSavePNGToFile && OutputFilePath.IsEmpty())
 		|| MaxConcurrentRequests <= 0
 		|| MaxRetries < 0 || !FMath::IsFinite(TimeoutSeconds) || TimeoutSeconds <= 0 || MaxDownloadedMiB <= 0)
 	{
@@ -44,12 +45,12 @@ void ATerrainDownloadActor::DownloadPNG()
 		.Then(FOpenTiles())
 		.Then(FBuildMosaic())
 		.Then(FCropRaster({.Bounds = Bounds}))
-		.Then(FEncodePNG({.FilePath = FilePath}));
+		.Then(FEncodePNG({.bSaveToFile = bSavePNGToFile, .FilePath = FilePath}))
+		.Then(FSpawnLandscape(GetWorld(), bSpawnLandscape), EStageExecutor::GameThread);
 
 	bIsRunning = true;
 	Progress = 0.0;
 	Status = TEXT("Starting terrain pipeline");
-	LastOutputFilePath.Empty();
 	MinElevationMeters = MaxElevationMeters = 0.0;
 	const TWeakObjectPtr<ATerrainDownloadActor> WeakThis(this);
 	FTerrainExecutionOptions Options;
@@ -63,7 +64,7 @@ void ATerrainDownloadActor::DownloadPNG()
 		}
 	});
 	ActiveRun.Emplace(MoveTemp(Pipeline).Start(Bounds, MoveTemp(Options)));
-	ActiveRun->TakeCompletion().Next([WeakThis](TTerrainResult<FPNGResult> Result) mutable
+	ActiveRun->TakeCompletion().Next([WeakThis](TTerrainResult<FSpawnLandscapeResult> Result) mutable
 	{
 		// Completion may originate on a worker; UObject properties are updated only here.
 		AsyncTask(ENamedThreads::GameThread, [WeakThis, Result = MoveTemp(Result)]() mutable
@@ -74,12 +75,14 @@ void ATerrainDownloadActor::DownloadPNG()
 			Actor->bIsRunning = false;
 			if (Result.GetStatus() == ETerrainResultStatus::Success)
 			{
-				FPNGResult Output = Result.TakeOutput();
-				Actor->LastOutputFilePath = Output.FilePath;
-				Actor->MinElevationMeters = Output.Encoding.MinElevationMeters;
-				Actor->MaxElevationMeters = Output.Encoding.MaxElevationMeters;
+				FSpawnLandscapeResult SpawnResult = Result.TakeOutput();
+				Actor->SpawnedLandscape = SpawnResult.Landscape;
+				Actor->MinElevationMeters = SpawnResult.Encoding.MinElevationMeters;
+				Actor->MaxElevationMeters = SpawnResult.Encoding.MaxElevationMeters;
 				Actor->Progress = 1.0;
-				Actor->Status = FString::Printf(TEXT("Saved PNG: %s"), *Output.FilePath);
+				Actor->Status = TEXT("Terrain pipeline completed");
+				if (SpawnResult.Landscape.IsValid())
+					Actor->Status = FString::Printf(TEXT("Created Landscape: %d x %d samples"), SpawnResult.Resolution.X, SpawnResult.Resolution.Y);
 				UE_LOG(LogTerrainDownloadActor, Log, TEXT("%s"), *Actor->Status);
 			}
 			else if (Result.GetStatus() == ETerrainResultStatus::Failure)

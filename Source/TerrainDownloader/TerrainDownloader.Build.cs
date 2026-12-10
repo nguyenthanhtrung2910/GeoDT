@@ -13,6 +13,11 @@ public class TerrainDownloader : ModuleRules
 			[
 				"HTTP",
 				"Json",
+				"Landscape",
+				"LandscapeEditor",
+				"Foliage",
+				"RenderCore",
+				"UnrealEd",
 				"GDALWrapper",
 				"GDALLibrary"
 			]

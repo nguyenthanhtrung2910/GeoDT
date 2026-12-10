@@ -47,6 +47,7 @@ bool FCropRasterTest::RunTest(const FString&)
 		ExpectedCRS.SetFromUserInput(TCHAR_TO_UTF8(*Full.CoordinateReferenceSystem));
 		BoundsCRS.SetFromUserInput(TCHAR_TO_UTF8(*Crop.Bounds.CoordinateReferenceSystem));
 		TestTrue(TEXT("Bounds CRS retained"), ExpectedCRS.IsSame(&BoundsCRS) != 0);
+		TestEqual(TEXT("Source CRS identifier preserved"), Crop.Bounds.CoordinateReferenceSystem, Full.CoordinateReferenceSystem);
 		TestEqual(TEXT("Width calculated from source grid"), Crop.Width, 2);
 		TestEqual(TEXT("Height calculated from source grid"), Crop.Height, 2);
 		double Transform[6];
@@ -68,6 +69,10 @@ bool FCropRasterTest::RunTest(const FString&)
 		double Transform[6];
 		TestTrue(TEXT("Geographic output transform"), GDALGetGeoTransform(Crop.Dataset, Transform) == CE_None);
 		TestEqual(TEXT("Original horizontal spacing"), Transform[1], 1.0);
+		TestEqual(TEXT("Geographic input does not replace source bounds CRS"), Crop.Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:3857")));
+		TestEqual(TEXT("Requested bounds keep their input CRS"), Geographic.Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:4326")));
+		TestEqual(TEXT("Crop bounds X in source units"), Crop.Bounds.MinX, Transform[0]);
+		TestEqual(TEXT("Crop bounds Y in source units"), Crop.Bounds.MaxY, Transform[3]);
 		TestEqual(TEXT("Original vertical spacing"), Transform[5], -1.0);
 		TestEqual(TEXT("Aligned origin X"), Transform[0], 1.0);
 		TestEqual(TEXT("Aligned origin Y"), Transform[3], 3.0);
