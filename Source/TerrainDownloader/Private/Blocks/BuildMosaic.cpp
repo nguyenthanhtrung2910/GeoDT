@@ -23,22 +23,14 @@ TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, 
 		GDALDatasetH Source = const_cast<GDALDataset*>(Tile.GetDataset());
 		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 		double Transform[6];
-		if (!Source || !Tile.Bounds.IsValid() || !GDALGetSpatialRef(Source)
+		if (!Source || !GDALGetSpatialRef(Source)
 			|| GDALGetRasterCount(Source) < 1 || GDALGetGeoTransform(Source, Transform) != CE_None)
 			return FResult::Failure({
 				.Code = TEXT("InvalidMosaicTile"),
-				.Message = TEXT("Every tile needs an opened, georeferenced dataset and valid bounds.")
+				.Message = TEXT("Every tile needs an opened, georeferenced dataset.")
 			});
 		Sources.Add(Source);
-		if (Sources.Num() == 1) Mosaic.Bounds = Tile.Bounds;
-		else
-		{
-			// Logical tile footprints, excluding the raster's half-sample outer margins.
-			Mosaic.Bounds.MinX = FMath::Min(Mosaic.Bounds.MinX, Tile.Bounds.MinX);
-			Mosaic.Bounds.MinY = FMath::Min(Mosaic.Bounds.MinY, Tile.Bounds.MinY);
-			Mosaic.Bounds.MaxX = FMath::Max(Mosaic.Bounds.MaxX, Tile.Bounds.MaxX);
-			Mosaic.Bounds.MaxY = FMath::Max(Mosaic.Bounds.MaxY, Tile.Bounds.MaxY);
-		}
+
 	}
 
 	// Strict mode rejects incompatible sources instead of silently omitting tiles.
@@ -58,9 +50,8 @@ TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(FInput Input, 
 		return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
 	}, &Cancellation);
 	int UsageError = FALSE;
-	// Empty destination keeps the VRT anonymous/in memory. Sources are dataset handles, not files.
-	Mosaic.SetDataset(static_cast<GDALDataset*>(GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options,
-	                                                        &UsageError)));
+	const GDALDatasetH Built = GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options, &UsageError);
+	Mosaic = FMosaicDataset{static_cast<GDALDataset*>(Built), MoveTemp(Mosaic.SourceTiles)};
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!Mosaic.GetDataset() || UsageError)
 		return FResult::Failure({

@@ -17,8 +17,7 @@ bool FCropRasterTest::RunTest(const FString&)
 	{
 		TArray<FRasterDataset> Tiles;
 		auto& Tile = Tiles.Emplace_GetRef();
-		Tile.Bounds = Bounds;
-		Tile.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", Size, Size, 1, GDT_Float32, nullptr)));
+		Tile = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", Size, Size, 1, GDT_Float32, nullptr))};
 		OGRSpatialReference CRS;
 		CRS.SetFromUserInput(TCHAR_TO_UTF8(*Bounds.CoordinateReferenceSystem));
 		CRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
@@ -42,12 +41,12 @@ bool FCropRasterTest::RunTest(const FString&)
 		auto Result = FCropRaster(Settings).Execute(Source.TakeOutput(), {});
 		if (!TestTrue(TEXT("Crop succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 		auto Crop = Result.TakeOutput();
+		const auto ActualBounds = Crop.GetBounds().TakeOutput();
 		TestEqual(TEXT("Independent MEM driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(const_cast<GDALDataset*>(Crop.GetDataset()))))), FString(TEXT("MEM")));
 		OGRSpatialReference ExpectedCRS, BoundsCRS;
 		ExpectedCRS.SetFromUserInput(TCHAR_TO_UTF8(*Full.CoordinateReferenceSystem));
-		BoundsCRS.SetFromUserInput(TCHAR_TO_UTF8(*Crop.Bounds.CoordinateReferenceSystem));
+		BoundsCRS.SetFromUserInput(TCHAR_TO_UTF8(*ActualBounds.CoordinateReferenceSystem));
 		TestTrue(TEXT("Bounds CRS retained"), ExpectedCRS.IsSame(&BoundsCRS) != 0);
-		TestEqual(TEXT("Source CRS identifier preserved"), Crop.Bounds.CoordinateReferenceSystem, Full.CoordinateReferenceSystem);
 		TestEqual(TEXT("Width calculated from source grid"), GDALGetRasterXSize(const_cast<GDALDataset*>(Crop.GetDataset())), 2);
 		TestEqual(TEXT("Height calculated from source grid"), GDALGetRasterYSize(const_cast<GDALDataset*>(Crop.GetDataset())), 2);
 		double Transform[6];
@@ -64,8 +63,26 @@ bool FCropRasterTest::RunTest(const FString&)
 	FCropParams Geographic{.Bounds = {TEXT("EPSG:4326"), 0.00001, 0.00001, 0.00002, 0.00002}};
 	FMosaicDataset Mosaic = Source.TakeOutput();
 	auto GeographicCrop = FCropRaster(Geographic).Execute(Mosaic, {});
-	if (TestTrue(TEXT("Different input CRS rejected"), GeographicCrop.GetStatus() == EImagePipelineResultStatus::Failure))
-		TestEqual(TEXT("CRS mismatch error"), GeographicCrop.GetError().Code, FName(TEXT("CropCRSMismatch")));
+	if (TestTrue(TEXT("Different input CRS is converted by GDAL"), GeographicCrop.GetStatus() == EImagePipelineResultStatus::Success))
+	{
+		auto Crop = GeographicCrop.TakeOutput();
+		const auto ActualBounds = Crop.GetBounds().TakeOutput();
+		GDALDatasetH Cropped = const_cast<GDALDataset*>(Crop.GetDataset());
+		GDALDatasetH Original = const_cast<GDALDataset*>(Mosaic.GetDataset());
+		double Before[6], After[6];
+		if (TestTrue(TEXT("Source and output geotransforms available"), GDALGetGeoTransform(Original, Before) == CE_None
+			&& GDALGetGeoTransform(Cropped, After) == CE_None))
+		{
+			for (const int32 Index : {1, 2, 4, 5})
+				TestEqual(TEXT("Source pixel spacing and orientation retained"), After[Index], Before[Index]);
+			TestEqual(TEXT("Bounds stay in dataset coordinates"), ActualBounds.MinX, After[0]);
+			TestEqual(TEXT("Bounds top matches dataset transform"), ActualBounds.MaxY, After[3]);
+		}
+		OGRSpatialReference Expected(*OGRSpatialReference::FromHandle(GDALGetSpatialRef(Original)));
+		TestTrue(TEXT("Dataset CRS remains source CRS"), Expected.IsSame(OGRSpatialReference::FromHandle(GDALGetSpatialRef(Cropped))) != 0);
+		TestEqual(TEXT("Bounds use dataset CRS definition"), ActualBounds.CoordinateReferenceSystem, FString(UTF8_TO_TCHAR(GDALGetProjectionRef(Cropped))));
+		TestTrue(TEXT("Result has pixels"), GDALGetRasterXSize(Cropped) > 0 && GDALGetRasterYSize(Cropped) > 0);
+	}
 	FCropParams Equivalent{.Bounds = {UTF8_TO_TCHAR(GDALGetProjectionRef(const_cast<GDALDataset*>(Mosaic.GetDataset()))), 1, 1, 3, 3}};
 	TestTrue(TEXT("Equivalent WKT and EPSG CRS accepted"), FCropRaster(Equivalent).Execute(Mosaic, {}).GetStatus() == EImagePipelineResultStatus::Success);
 	auto OutsideSource = MakeMosaic({TEXT("EPSG:3857"), 0, 0, 4, 4});

@@ -9,6 +9,7 @@
 #include <limits>
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
+#include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodePNGTest, "GeoSim.Terrain.EncodePNG",
@@ -17,9 +18,14 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodePNGTest, "GeoSim.Terrain.EncodePNG",
 bool FEncodePNGTest::RunTest(const FString&)
 {
 	FRasterDataset Crop;
-	Crop.Bounds = {TEXT("EPSG:4326"), 1, 2, 3, 4};
-	Crop.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr)));
+	Crop = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr))};
 	if (!TestNotNull(TEXT("Fixture dataset"), const_cast<GDALDataset*>(Crop.GetDataset()))) return false;
+	OGRSpatialReference CRS;
+	CRS.importFromEPSG(4326);
+	CRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+	double Transform[6] = {1, 0.25, 0, 4, 0, -2};
+	GDALSetSpatialRef(const_cast<GDALDataset*>(Crop.GetDataset()), &CRS);
+	GDALSetGeoTransform(const_cast<GDALDataset*>(Crop.GetDataset()), Transform);
 	double Values[] = {-200, -100, 0, 100, 200, -9999, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
 	GDALRasterBandH Band = GDALGetRasterBand(const_cast<GDALDataset*>(Crop.GetDataset()), 1);
 	GDALSetRasterNoDataValue(Band, -9999);
@@ -32,7 +38,10 @@ bool FEncodePNGTest::RunTest(const FString&)
 	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto Output = Result.TakeOutput();
 	TestEqual(TEXT("Output width uses dataset dimensions"), Output.Width, 8);
-	TestEqual(TEXT("Bounds CRS retained"), Output.Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:4326")));
+	OGRSpatialReference OutputCRS;
+	OutputCRS.SetFromUserInput(TCHAR_TO_UTF8(*Output.Bounds.CoordinateReferenceSystem));
+	OutputCRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+	TestTrue(TEXT("Bounds CRS derived from dataset"), OutputCRS.IsSame(&CRS) != 0);
 	TestEqual(TEXT("Bounds retained"), Output.Bounds.MinX, 1.0);
 	TestEqual(TEXT("Calculated minimum excludes NoData"), Output.Encoding.MinElevationMeters, -200.0);
 	TestEqual(TEXT("Calculated maximum excludes nonfinite pixels"), Output.Encoding.MaxElevationMeters, 200.0);
@@ -75,8 +84,11 @@ bool FEncodePNGTest::RunTest(const FString&)
 		Offset += int64(Length) + 12;
 	}
 	FRasterDataset Constant;
-	Constant.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr)));
+	Constant = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr))};
 	if (!TestNotNull(TEXT("Constant fixture"), const_cast<GDALDataset*>(Constant.GetDataset()))) return false;
+	double ConstantTransform[6] = {0, 1, 0, 1, 0, -1};
+	GDALSetSpatialRef(const_cast<GDALDataset*>(Constant.GetDataset()), &CRS);
+	GDALSetGeoTransform(const_cast<GDALDataset*>(Constant.GetDataset()), ConstantTransform);
 	const FString ConstantPath = FilePath + TEXT(".constant.png");
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*ConstantPath); };
 	GDALRasterBandH ConstantBand = GDALGetRasterBand(const_cast<GDALDataset*>(Constant.GetDataset()), 1);

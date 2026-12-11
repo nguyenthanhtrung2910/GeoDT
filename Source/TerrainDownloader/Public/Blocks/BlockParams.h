@@ -7,6 +7,7 @@ struct FTileParams
 	// URL template: {z} = level, {x} = column, {y} = row. No path is appended.
 	FString ServiceUrl;
 	int32 Level = 0;
+	FGeoBounds Bounds;
 };
 
 struct FDownloadParams
@@ -19,7 +20,7 @@ struct FDownloadParams
 
 struct FCropParams
 {
-	// Requested bounds must use the mosaic dataset's CRS and coordinate units.
+	// Requested bounds use their own CRS and native units; GDAL converts the crop window.
 	FGeoBounds Bounds;
 };
 

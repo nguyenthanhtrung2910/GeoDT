@@ -18,8 +18,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	auto MakeTile = [this, &CRS](double MinX, double Value)
 	{
 		FRasterDataset Tile;
-		Tile.Bounds = {TEXT("EPSG:3857"), MinX, 0, MinX + 2, 2};
-		Tile.SetDataset(static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 3, 1, GDT_Float32, nullptr)));
+		Tile = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 3, 1, GDT_Float32, nullptr))};
 		if (!const_cast<GDALDataset*>(Tile.GetDataset())) { AddError(TEXT("Cannot create fixture raster")); return Tile; }
 		double Transform[6] = {MinX - 0.5, 1, 0, 2.5, 0, -1};
 		TestTrue(TEXT("Fixture geotransform"), GDALSetGeoTransform(const_cast<GDALDataset*>(Tile.GetDataset()), Transform) == CE_None);
@@ -40,7 +39,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	TestEqual(TEXT("Virtual mosaic driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(const_cast<GDALDataset*>(Mosaic.GetDataset()))))), FString(TEXT("VRT")));
 	TestEqual(TEXT("Shared edge sample counted once"), GDALGetRasterXSize(const_cast<GDALDataset*>(Mosaic.GetDataset())), 9);
 	TestEqual(TEXT("Sample rows preserved"), GDALGetRasterYSize(const_cast<GDALDataset*>(Mosaic.GetDataset())), 3);
-	TestEqual(TEXT("Union footprint"), Mosaic.Bounds.MaxX, 8.0);
+	TestEqual(TEXT("Mosaic outer pixel extent"), Mosaic.GetBounds().TakeOutput().MaxX, 8.5);
 	float Samples[9];
 	if (!TestTrue(TEXT("Read virtual mosaic"), GDALRasterIO(GDALGetRasterBand(const_cast<GDALDataset*>(Mosaic.GetDataset()), 1), GF_Read,
 		0, 1, 9, 1, Samples, 9, 1, GDT_Float32, 0, 0) == CE_None)) return false;

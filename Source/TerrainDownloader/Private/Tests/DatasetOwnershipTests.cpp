@@ -38,14 +38,12 @@ bool FDatasetOwnershipTest::RunTest(const FString&)
 		static_assert(!std::is_copy_constructible_v<TOwner> && !std::is_copy_assignable_v<TOwner>);
 		TArray<int32> Closed;
 		{
-			TOwner Source;
-			Source.SetDataset(new FTrackedDataset(Closed, 1));
+			TOwner Source{new FTrackedDataset{Closed, 1}};
 			auto* Original = Source.GetDataset();
 			TOwner Moved(MoveTemp(Source));
 			TestNull(TEXT("Move construction clears source"), Source.GetDataset());
 			TestTrue(TEXT("Move construction transfers dataset"), Moved.GetDataset() == Original);
-			TOwner Destination;
-			Destination.SetDataset(new FTrackedDataset(Closed, 2));
+			TOwner Destination{new FTrackedDataset{Closed, 2}};
 			Destination = MoveTemp(Moved);
 			TestNull(TEXT("Move assignment clears source"), Moved.GetDataset());
 			TestTrue(TEXT("Move assignment transfers dataset"), Destination.GetDataset() == Original);
@@ -58,12 +56,12 @@ bool FDatasetOwnershipTest::RunTest(const FString&)
 	};
 	{
 		TArray<int32> Replaced;
-		FRasterDataset Owner;
-		Owner.SetDataset(new FTrackedDataset(Replaced, 1));
-		Owner.SetDataset(new FTrackedDataset(Replaced, 2));
-		TestTrue(TEXT("SetDataset closes the replaced dataset"), Replaced == TArray<int32>{1});
-		Owner.SetDataset(nullptr);
-		TestTrue(TEXT("SetDataset releases ownership on null"), Replaced == TArray<int32>({1, 2}));
+		FRasterDataset Owner{};
+		Owner = FRasterDataset{new FTrackedDataset{Replaced, 1}};
+		Owner = FRasterDataset{new FTrackedDataset{Replaced, 2}};
+		TestTrue(TEXT("Move assignment closes the replaced dataset"), Replaced == TArray<int32>{1});
+		Owner = FRasterDataset{};
+		TestTrue(TEXT("Assigning an empty owner releases ownership"), Replaced == TArray<int32>({1, 2}));
 		TestNull(TEXT("Released dataset is null"), Owner.GetDataset());
 	}
 	CheckMoves.operator()<FRasterDataset>();
@@ -71,13 +69,11 @@ bool FDatasetOwnershipTest::RunTest(const FString&)
 
 	TArray<int32> Closed;
 	{
-		FRasterDataset Crop;
-		Crop.SetDataset(new FTrackedDataset(Closed, 3));
+		FRasterDataset Crop{new FTrackedDataset{Closed, 3}};
 		{
 			FMosaicDataset Mosaic;
-			Mosaic.SourceTiles.Emplace();
-			Mosaic.SourceTiles[0].SetDataset(new FTrackedDataset(Closed, 1));
-			Mosaic.SetDataset(new FTrackedDataset(Closed, 2));
+			Mosaic.SourceTiles.Emplace(new FTrackedDataset{Closed, 1});
+			Mosaic = FMosaicDataset{new FTrackedDataset{Closed, 2}, MoveTemp(Mosaic.SourceTiles)};
 		}
 		TestTrue(TEXT("Mosaic closes before its sources; crop remains independent"), Closed == TArray<int32>({2, 1}));
 	}

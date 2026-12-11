@@ -15,5 +15,5 @@ public:
 private:
 	// An unset optional means success; otherwise it contains the operation's error.
 	static TOptional<FImagePipelineError> FillDataset(FRasterDataset& Tile, FTileBytes& Bytes, const FBlockContext& Context);
-	static TOptional<FImagePipelineError> FillBounds(FRasterDataset& Tile, const FElevationTileId& Id);
+	static TOptional<FImagePipelineError> FillBounds(FGeoBounds& Bounds, const FElevationTileId& Id);
 };

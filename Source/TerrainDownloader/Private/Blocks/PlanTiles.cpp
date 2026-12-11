@@ -1,10 +1,7 @@
 #include "Blocks/PlanTiles.h"
 
-THIRD_PARTY_INCLUDES_START
-#include "ogr_spatialref.h"
-THIRD_PARTY_INCLUDES_END
-#include <memory>
 #include <limits>
+#include <cmath>
 
 namespace
 {
@@ -14,7 +11,7 @@ constexpr double WorldHalf = 20037508.342789244;
 
 FPlanTiles::FPlanTiles(FTileParams Params) : Params(MoveTemp(Params)) {}
 
-TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContext& Context) const
 {
     using FResult = TImagePipelineResult<FOutput>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -25,10 +22,10 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FInput& Inpu
             .Message = TEXT("A URL template and zoom 0..30 are required.")
         });
 
-    auto Converted = ConvertBoundsTo3857(Input);
-    if (Converted.GetStatus() != EImagePipelineResultStatus::Success)
-        return FResult::Failure(Converted.GetError());
-    auto RangeResult = CalculateTileRange(Converted.TakeOutput(), Params.Level);
+    FGeoBounds Converted{Params.Bounds};
+    if (auto Error = Converted.ConvertToCRS(TEXT("EPSG:3857")); Error.IsSet())
+        return FResult::Failure(Error.GetValue());
+    auto RangeResult = CalculateTileRange(Converted, Params.Level);
     if (RangeResult.GetStatus() != EImagePipelineResultStatus::Success)
         return FResult::Failure(RangeResult.GetError());
     const auto [MinColumn, MaxColumn, MinRow, MaxRow] = RangeResult.TakeOutput();
@@ -99,45 +96,4 @@ TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds
     Range.MaxColumn = FMath::Max(Range.MinColumn, Range.MaxColumn);
     Range.MaxRow = FMath::Max(Range.MinRow, Range.MaxRow);
     return FResult::Success(Range);
-}
-
-TImagePipelineResult<FGeoBounds> FPlanTiles::ConvertBoundsTo3857(const FGeoBounds& Bounds)
-{
-    using FResult = TImagePipelineResult<FGeoBounds>;
-    if (!Bounds.IsValid())
-        return FResult::Failure({
-            .Code = TEXT("InvalidBounds"), .Message = TEXT("Valid bounds with a source CRS are required.")
-        });
-    OGRSpatialReference Source, Target;
-    if (Source.SetFromUserInput(TCHAR_TO_UTF8(*Bounds.CoordinateReferenceSystem)) != OGRERR_NONE
-        || Target.importFromEPSG(3857) != OGRERR_NONE)
-        return FResult::Failure({
-            .Code = TEXT("InvalidCRS"), .Message = TEXT("Cannot parse the source CRS or initialize EPSG:3857.")
-        });
-    Source.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
-    Target.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
-    if (Source.IsGeographic())
-    {
-        if (const double Unit = Source.GetAngularUnits(); Bounds.MinX * Unit < -UE_DOUBLE_PI || Bounds.MaxX * Unit >
-            UE_DOUBLE_PI
-            || Bounds.MinY * Unit < -UE_DOUBLE_PI / 2 || Bounds.MaxY * Unit > UE_DOUBLE_PI / 2)
-            return FResult::Failure({
-                .Code = TEXT("UnsupportedGeographicExtent"),
-                .Message = TEXT(
-                    "Longitude wrapping or invalid latitude requires splitting or correcting the input first.")
-            });
-    }
-    FGeoBounds Converted = Bounds;
-    Converted.CoordinateReferenceSystem = TEXT("EPSG:3857");
-    if (Source.IsSame(&Target)) 
-        return FResult::Success(MoveTemp(Converted));
-    const std::unique_ptr<OGRCoordinateTransformation, decltype(&OCTDestroyCoordinateTransformation)> Transform(
-        OGRCreateCoordinateTransformation(&Source, &Target), &OCTDestroyCoordinateTransformation);
-    if (!Transform || !Transform->TransformBounds(Bounds.MinX, Bounds.MinY, Bounds.MaxX, Bounds.MaxY,
-        &Converted.MinX, &Converted.MinY, &Converted.MaxX, &Converted.MaxY, 21) || !Converted.IsValid())
-        return FResult::Failure({
-            .Code = TEXT("TransformationFailed"), .Message = TEXT("Cannot express the bounds in EPSG:3857.")
-        });
-    // Coverage clipping is performed by CalculateTileRange, preserving this transformed envelope.
-    return FResult::Success(MoveTemp(Converted));
 }

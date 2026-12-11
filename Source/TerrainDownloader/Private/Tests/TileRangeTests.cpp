@@ -22,10 +22,10 @@ bool FTileRangeTest::RunTest(const FString&)
     CheckRange({TEXT("EPSG:3857"), -World, 0, 0, World}, 1, 0, 0);
     CheckRange({TEXT("EPSG:3857"), 0, -World, World, 0}, 1, 1, 1);
     CheckRange({TEXT("EPSG:3857"), -2*World, -2*World, 2*World, 2*World}, 2, 0, 3);
-    auto Known = FPlanTiles::ConvertBoundsTo3857({TEXT("EPSG:4326"), 139.700, 35.659, 139.701, 35.660});
-    if (TestTrue(TEXT("Known OSM location converts"), Known.GetStatus() == EImagePipelineResultStatus::Success))
+    FGeoBounds Known{TEXT("EPSG:4326"), 139.700, 35.659, 139.701, 35.660};
+    if (TestFalse(TEXT("Known OSM location converts"), Known.ConvertToCRS(TEXT("EPSG:3857")).IsSet()))
     {
-        auto Result = FPlanTiles::CalculateTileRange(Known.TakeOutput(), 18);
+        auto Result = FPlanTiles::CalculateTileRange(Known, 18);
         if (TestTrue(TEXT("Known range succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success))
         {
             const auto Range = Result.TakeOutput();

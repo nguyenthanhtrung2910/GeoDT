@@ -18,13 +18,14 @@ TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput Input, cons
     {
         if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
         FRasterDataset& Tile = Output.Emplace_GetRef();
-        if (auto Error = FillBounds(Tile, Input[Index].Id); Error.IsSet()) 
+        FGeoBounds Bounds;
+        if (auto Error = FillBounds(Bounds, Input[Index].Id); Error.IsSet()) 
             return FResult::Failure(Error.GetValue());
         auto DatasetError = FillDataset(Tile, Input[Index], Context);
         if (Context.Cancellation.IsCancellationRequested()) 
             return FResult::Cancelled();
         if (DatasetError.IsSet()) return FResult::Failure(DatasetError.GetValue());
-        if (auto Error = Tile.AddGeoreference(); Error.IsSet()) 
+        if (auto Error = Tile.AddGeoreference(Bounds); Error.IsSet()) 
             return FResult::Failure(Error.GetValue());
         Input[Index].DownloadedBytes.Empty();
         Context.Progress.Report(static_cast<double>(Index + 1) / Input.Num(), TEXT("Decoded and georeferenced tile"));
@@ -54,43 +55,39 @@ TOptional<FImagePipelineError> FOpenTiles::FillDataset(FRasterDataset& Tile, FTi
             .Code = TEXT("MemoryFileFailed"), .Message = TEXT("Cannot register the tile buffer in /vsimem/.")
         };
     VSIFCloseL(File);
-    GDALDatasetH Source = nullptr;
-    ON_SCOPE_EXIT
-    {
-        if (Source) GDALClose(Source);
-        VSIUnlink(PathUtf8.Get());
-    };
+    // Declare cleanup before the dataset owners: reverse destruction order closes
+    // Source before unlinking the memory file, on every return path.
+    ON_SCOPE_EXIT { VSIUnlink(PathUtf8.Get()); };
+    
     const char* Drivers[] = {"MRF", nullptr};
     // LERC1 otherwise defaults to Byte. LERC2 carries its own pixel type.
     const char* Options[] = {"DATATYPE=Float32", nullptr};
-    Source = GDALOpenEx(PathUtf8.Get(), GDAL_OF_RASTER | GDAL_OF_READONLY, Drivers, Options, nullptr);
-    if (!Source)
+    const FRasterDataset Source{static_cast<GDALDataset*>(GDALOpenEx(
+        PathUtf8.Get(), GDAL_OF_RASTER | GDAL_OF_READONLY, Drivers, Options, nullptr))};
+    if (!Source.GetDataset())
         return FImagePipelineError{
             .Code = TEXT("TileDecodeFailed"),
             .Message = TEXT("Tile is not readable LERC data; verify the GDAL MRF/LERC support.")
         };
 
     auto Cancellation = Context.Cancellation;
-    const GDALDatasetH Writable = GDALCreateCopy(MemoryDriver, "", Source, FALSE, nullptr,
+    FRasterDataset Writable{static_cast<GDALDataset*>(GDALCreateCopy(
+        MemoryDriver, "", const_cast<GDALDataset*>(Source.GetDataset()), FALSE, nullptr,
         [](double, const char*, void* UserData) -> int
         {
             return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
-        }, &Cancellation);
+        }, &Cancellation))};
     if (Context.Cancellation.IsCancellationRequested())
-    {
-        if (Writable) GDALClose(Writable);
-        return {}; // Execute observes cancellation before using the dataset.
-    }
-    if (!Writable)
+        return {}; // Execute observes cancellation; local owners release both datasets.
+    if (!Writable.GetDataset())
         return FImagePipelineError{
             .Code = TEXT("MemoryRasterFailed"), .Message = TEXT("Cannot copy the decoded tile into a MEM dataset.")
         };
-    // The MEM dataset owns decoded pixels independently of the source file and bytes.
-    Tile.SetDataset(static_cast<GDALDataset*>(Writable));
+    Tile = MoveTemp(Writable);
     return {};
 }
 
-TOptional<FImagePipelineError> FOpenTiles::FillBounds(FRasterDataset& Tile, const FElevationTileId& Id)
+TOptional<FImagePipelineError> FOpenTiles::FillBounds(FGeoBounds& Bounds, const FElevationTileId& Id)
 {
     if (Id.Level < 0 || Id.Level > 30 || Id.Column < 0 || Id.Row < 0
         || Id.Column >= (static_cast<int64>(1) << Id.Level) || Id.Row >= (static_cast<int64>(1) << Id.Level))
@@ -100,7 +97,7 @@ TOptional<FImagePipelineError> FOpenTiles::FillBounds(FRasterDataset& Tile, cons
     // Standard Slippy world half-width, in EPSG:3857's coordinate units (meters).
     constexpr double WorldHalf = 20037508.342789244;
     const double Span = (2 * WorldHalf) / static_cast<double>(static_cast<int64>(1) << Id.Level);
-    Tile.Bounds = {
+    Bounds = {
         .CoordinateReferenceSystem = TEXT("EPSG:3857"),
         .MinX = -WorldHalf + Id.Column * Span,
         .MinY = WorldHalf - (static_cast<int64>(Id.Row) + 1) * Span,

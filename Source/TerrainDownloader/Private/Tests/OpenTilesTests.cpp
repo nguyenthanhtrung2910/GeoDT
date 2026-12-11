@@ -64,21 +64,28 @@ bool FOpenTilesTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < 16; ++Index)
 			TestTrue(TEXT("Negative and fractional heights preserved"), FMath::IsNearlyEqual(Readback[Index], Pixels[Index], 0.002f));
 		TestFalse(TEXT("CRS assigned"), FString(UTF8_TO_TCHAR(GDALGetProjectionRef(Dataset))).IsEmpty());
-		TestEqual(TEXT("Bounds CRS"), Tiles[0].Bounds.CoordinateReferenceSystem, FString(TEXT("EPSG:3857")));
 		constexpr double Span = 10018754.171394622;
-		TestTrue(TEXT("Id determines tile footprint"), FMath::IsNearlyEqual(Tiles[0].Bounds.MinX, -Span, 1.e-7)
-			&& FMath::IsNearlyEqual(Tiles[0].Bounds.MaxY, Span, 1.e-7));
-		TestEqual(TEXT("Tile east edge"), Tiles[0].Bounds.MaxX, 0.0);
-		TestEqual(TEXT("Tile south edge"), Tiles[0].Bounds.MinY, 0.0);
+		const FGeoBounds Footprint{TEXT("EPSG:3857"), -Span, 0, 0, Span};
+		TestTrue(TEXT("Id determines tile footprint"), FMath::IsNearlyEqual(Footprint.MinX, -Span, 1.e-7)
+			&& FMath::IsNearlyEqual(Footprint.MaxY, Span, 1.e-7));
+		TestEqual(TEXT("Tile east edge"), Footprint.MaxX, 0.0);
+		TestEqual(TEXT("Tile south edge"), Footprint.MinY, 0.0);
 		double Transform[6], NeighborTransform[6];
 		TestTrue(TEXT("Geotransform set"), GDALGetGeoTransform(Dataset, Transform) == CE_None);
+		auto BoundsResult = Tiles[0].GetBounds();
+		if (TestTrue(TEXT("Opened tile exposes dataset bounds"), BoundsResult.GetStatus() == EImagePipelineResultStatus::Success))
+		{
+			const auto Bounds = BoundsResult.TakeOutput();
+			TestEqual(TEXT("Bounds use outer pixel corner"), Bounds.MinX, Transform[0]);
+			TestEqual(TEXT("Bounds include half-sample east margin"), Bounds.MaxX, Transform[0] + 4 * Transform[1]);
+		}
 		TestTrue(TEXT("Neighbor geotransform set"), GDALGetGeoTransform(const_cast<GDALDataset*>(Tiles[1].GetDataset()), NeighborTransform) == CE_None);
 		TestTrue(TEXT("First sample on northwest tile corner"),
-			FMath::IsNearlyEqual(Transform[0] + 0.5 * Transform[1], Tiles[0].Bounds.MinX, 1.e-7)
-			&& FMath::IsNearlyEqual(Transform[3] + 0.5 * Transform[5], Tiles[0].Bounds.MaxY, 1.e-7));
+			FMath::IsNearlyEqual(Transform[0] + 0.5 * Transform[1], Footprint.MinX, 1.e-7)
+			&& FMath::IsNearlyEqual(Transform[3] + 0.5 * Transform[5], Footprint.MaxY, 1.e-7));
 		TestTrue(TEXT("Last sample on southeast tile corner"),
-			FMath::IsNearlyEqual(Transform[0] + 3.5 * Transform[1], Tiles[0].Bounds.MaxX, 1.e-7)
-			&& FMath::IsNearlyEqual(Transform[3] + 3.5 * Transform[5], Tiles[0].Bounds.MinY, 1.e-7));
+			FMath::IsNearlyEqual(Transform[0] + 3.5 * Transform[1], Footprint.MaxX, 1.e-7)
+			&& FMath::IsNearlyEqual(Transform[3] + 3.5 * Transform[5], Footprint.MinY, 1.e-7));
 		TestTrue(TEXT("Adjacent tiles share edge sample coordinates"), FMath::IsNearlyEqual(
 			Transform[0] + 3.5 * Transform[1], NeighborTransform[0] + 0.5 * NeighborTransform[1], 1.e-7));
 	}

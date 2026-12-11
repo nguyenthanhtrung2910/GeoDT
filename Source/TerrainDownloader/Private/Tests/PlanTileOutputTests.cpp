@@ -8,8 +8,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanTileOutputTest, "GeoSim.Terrain.PlanTileOu
 
 bool FPlanTileOutputTest::RunTest(const FString&)
 {
-    auto Result = FPlanTiles({TEXT("https://example.test/tiles/{z}/{x}/{y}.lerc?copy={x}&token=keep"), 2}).Execute(
-        {TEXT("EPSG:4326"), -90, -45, 90, 45}, {});
+    auto Result = FPlanTiles{FTileParams{
+        .ServiceUrl = TEXT("https://example.test/tiles/{z}/{x}/{y}.lerc?copy={x}&token=keep"), .Level = 2,
+        .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}}}.Execute({});
     if (!TestTrue(TEXT("Planning succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
     auto Tiles = Result.TakeOutput();
     if (!TestEqual(TEXT("Four intersecting tiles"), Tiles.Num(), 4)) return false;
@@ -28,8 +29,10 @@ bool FPlanTileOutputTest::RunTest(const FString&)
     }
     FTerrainCancellationSource Cancellation;
     Cancellation.Cancel();
-    auto Cancelled = FPlanTiles({TEXT("https://example.test/ImageServer/tile/{z}/{y}/{x}"), 2}).Execute(
-        {TEXT("EPSG:4326"), -90, -45, 90, 45}, {Cancellation.GetToken(), {}});
+    auto Cancelled = FPlanTiles{FTileParams{
+        .ServiceUrl = TEXT("https://example.test/ImageServer/tile/{z}/{y}/{x}"), .Level = 2,
+        .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}}}.Execute(
+            {.Cancellation = Cancellation.GetToken(), .Progress = {}});
     TestTrue(TEXT("Cancelled result"), Cancelled.GetStatus() == EImagePipelineResultStatus::Cancelled);
     return true;
 }

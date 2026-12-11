@@ -84,6 +84,8 @@ bool FTerrainDownloadActorTest::RunTest(const FString&)
     CancelledActor->Center = FVector2D(6300002, 2100002);
     CancelledActor->HalfExtent = FVector2D(1, 1);
     CancelledActor->Minimum = CancelledActor->Maximum = FVector2D::ZeroVector;
+    CancelledActor->TileUrlTemplate = TEXT("http://127.0.0.1:18796/slow");
+    CancelledActor->bSavePNGToFile = false;
     CancelledActor->SpawnLandscape();
     TestTrue(TEXT("Spawn button returns while preparation is queued"), CancelledActor->bIsRunning);
     CancelledActor->SpawnLandscape();

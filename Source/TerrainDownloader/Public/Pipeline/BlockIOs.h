@@ -34,6 +34,9 @@ struct FGeoBounds
 	double MaxY = 0.0;
 
 	TERRAINDOWNLOADER_API bool IsValid() const;
+	// Converts this envelope to the target CRS's native units. Failure leaves every attribute unchanged.
+	// Curved edges are sampled; bounds that wrap across the antimeridian must be split separately.
+	TERRAINDOWNLOADER_API TOptional<FImagePipelineError> ConvertToCRS(const FString& TargetCRS);
 };
 
 struct FElevationTileId
@@ -63,22 +66,26 @@ struct FTileBytes
 struct TERRAINDOWNLOADER_API FRasterDataset
 {
 	FRasterDataset() = default;
+	// Takes sole ownership of a newly created/opened dataset.
+	explicit FRasterDataset(GDALDataset* Dataset);
 	virtual ~FRasterDataset();
 	FRasterDataset(const FRasterDataset&) = delete;
 	FRasterDataset& operator=(const FRasterDataset&) = delete;
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
 	
-	void SetDataset(GDALDataset* InDataset);
 	const GDALDataset* GetDataset() const { return OwnedDataset; }
-	TOptional<FImagePipelineError> AddGeoreference();
+	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
+	TOptional<FImagePipelineError> Close();
+	// Axis-aligned extent of all four outer pixel corners, in the dataset CRS.
+	TImagePipelineResult<FGeoBounds> GetBounds() const;
+
+	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds);
 	bool SetPointSamples();
-	
-	FGeoBounds Bounds;
 
 protected:
 	void CloseDataset();
-	
+
 private:
 	GDALDataset* OwnedDataset = nullptr;
 };
@@ -86,6 +93,7 @@ private:
 struct TERRAINDOWNLOADER_API FMosaicDataset : FRasterDataset
 {
 	FMosaicDataset() = default;
+	explicit FMosaicDataset(GDALDataset* Dataset, TArray<FRasterDataset> InSourceTiles = {});
 	virtual ~FMosaicDataset() override;
 	FMosaicDataset(const FMosaicDataset&) = delete;
 	FMosaicDataset& operator=(const FMosaicDataset&) = delete;

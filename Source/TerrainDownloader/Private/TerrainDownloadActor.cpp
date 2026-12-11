@@ -42,7 +42,7 @@ void ATerrainDownloadActor::SpawnLandscape()
 		.MaxConcurrentRequests = MaxConcurrentRequests, .MaxRetries = MaxRetries,
 		.TimeoutSeconds = TimeoutSeconds, .MaxResidentBytes = static_cast<int64>(MaxDownloadedMiB) * 1024 * 1024
 	};
-	const FTileParams TileSettings{.ServiceUrl = TileUrlTemplate, .Level = ZoomLevel};
+	const FTileParams TileSettings{.ServiceUrl = TileUrlTemplate, .Level = ZoomLevel, .Bounds = Bounds};
 	const FPNGParams PNGSettings{.bSaveToFile = bSavePNGToFile, .FilePath = FilePath};
 
 	bIsRunning = true;
@@ -74,7 +74,7 @@ void ATerrainDownloadActor::SpawnLandscape()
 		{
 			using FResult = TImagePipelineResult<FPNGResult>;
 			if (Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-			auto Planned = FPlanTiles(TileSettings).Execute(Bounds, Context(0));
+			auto Planned = FPlanTiles{TileSettings}.Execute(Context(0));
 			if (Planned.GetStatus() == EImagePipelineResultStatus::Failure) return FResult::Failure(Planned.GetError());
 			if (Planned.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested())
 				return FResult::Cancelled();
