@@ -1,4 +1,4 @@
-#include "Blocks/EncodePNG.h"
+#include "Blocks/EncodeHeightmapPNG.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -12,10 +12,10 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodePNGTest, "GeoSim.Terrain.EncodePNG",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodeHeightmapPNGTest, "GeoSim.Terrain.EncodePNG",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
-bool FEncodePNGTest::RunTest(const FString&)
+bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 {
 	FRasterDataset Crop;
 	Crop = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr))};
@@ -33,8 +33,8 @@ bool FEncodePNGTest::RunTest(const FString&)
 	const FString FilePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
 		/ TEXT("TerrainTests") / (FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".png")));
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*FilePath); };
-	FEncodePNG Encoder({.FilePath = FilePath});
-	auto Result = Encoder.Execute(MoveTemp(Crop), {});
+	FEncodeHeightmapPNG Encoder({.FilePath = FilePath});
+	auto Result = Encoder.Execute(Crop, {});
 	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto Output = Result.TakeOutput();
 	TestEqual(TEXT("Output width uses dataset dimensions"), Output.Width, 8);
@@ -60,7 +60,7 @@ bool FEncodePNGTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < 8; ++Index)
 			TestEqual(TEXT("Height buffer matches saved PNG"), Output.HeightData[Index], Pixels[Index]);
 	const FString UnusedPath = FilePath + TEXT(".unused.png");
-	auto MemoryResult = FEncodePNG({.bSaveToFile = false, .FilePath = UnusedPath}).Execute(Crop, {});
+	auto MemoryResult = FEncodeHeightmapPNG({.bSaveToFile = false, .FilePath = UnusedPath}).Execute(Crop, {});
 	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		auto MemoryOutput = MemoryResult.TakeOutput();
@@ -68,7 +68,7 @@ bool FEncodePNGTest::RunTest(const FString&)
 		TestFalse(TEXT("No file created when saving disabled"), FPaths::FileExists(UnusedPath));
 		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.Encoding.MaxElevationMeters, Output.Encoding.MaxElevationMeters);
 	}
-	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodePNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == EImagePipelineResultStatus::Success);
+	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodeHeightmapPNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == EImagePipelineResultStatus::Success);
 	int HasNoData = FALSE;
 	GDALGetRasterNoDataValue(Band, &HasNoData);
 	TestTrue(TEXT("No PNG transparency from NoData metadata"), HasNoData == FALSE);
@@ -93,7 +93,7 @@ bool FEncodePNGTest::RunTest(const FString&)
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*ConstantPath); };
 	GDALRasterBandH ConstantBand = GDALGetRasterBand(const_cast<GDALDataset*>(Constant.GetDataset()), 1);
 	TestTrue(TEXT("Fill constant height"), GDALFillRaster(ConstantBand, 42, 0) == CE_None);
-	FEncodePNG ConstantEncoder({.FilePath = ConstantPath});
+	FEncodeHeightmapPNG ConstantEncoder({.FilePath = ConstantPath});
 	auto ConstantResult = ConstantEncoder.Execute(Constant, {});
 	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{

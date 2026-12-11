@@ -1,12 +1,12 @@
 #include "Blocks/DownloadTiles.h"
 #include "Pipeline/BlockIOs.h"
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockParams.h"
 #include "HttpManager.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
 #include "Pipeline/ImagePipelineResult.h"
-#include "Blocks/BlockContext.h"
+#include "Pipeline/BlockContext.h"
 
 namespace
 {
@@ -188,10 +188,10 @@ private:
 
 FDownloadTiles::FDownloadTiles(FDownloadParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput Input, const FBlockContext& Context) const
+TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(const FInput& Input, const FBlockContext& Context) const
 {
     auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>();
-    Downloads->Descriptors = MoveTemp(Input);
+    Downloads->Descriptors = Input; // Snapshot for the asynchronous job; caller retains its descriptors.
     Downloads->Settings = Settings;
     Downloads->Context = Context;
     auto Future = Downloads->Promise.GetFuture();

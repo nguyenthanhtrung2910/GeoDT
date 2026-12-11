@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Blocks/BlockContext.h"
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockContext.h"
+#include "Pipeline/BlockParams.h"
 
 // Inclusive limits within the standard Slippy grid. Tile availability is separate.
 struct FTileRange

@@ -1,7 +1,7 @@
 #include "TerrainDownloadActor.h"
 #include "Async/Async.h"
 
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockParams.h"
 #include "Components/SceneComponent.h"
 #include "Misc/Paths.h"
 #include "Blocks/PlanTiles.h"
@@ -9,8 +9,8 @@
 #include "Blocks/OpenTiles.h"
 #include "Blocks/BuildMosaic.h"
 #include "Blocks/CropRaster.h"
-#include "Blocks/EncodePNG.h"
-#include "Blocks/SpawnLandscape.h"
+#include "Blocks/EncodeHeightmapPNG.h"
+#include "SpawnLandscape.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogTerrainDownloadActor, Log, All);
 
@@ -70,9 +70,9 @@ void ATerrainDownloadActor::SpawnLandscape()
 			return FBlockContext{.Cancellation = Cancellation, .Progress = FStageProgressReporter(OnProgress, Index, 7)};
 		};
 		// These blocks run on this worker. Only the download returns a future to wait for.
-		auto PrepareHeightmap = [&]() -> TImagePipelineResult<FPNGResult>
+		auto PrepareHeightmap = [&]() -> TImagePipelineResult<FHeightMapResult>
 		{
-			using FResult = TImagePipelineResult<FPNGResult>;
+			using FResult = TImagePipelineResult<FHeightMapResult>;
 			if (Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 			auto Planned = FPlanTiles{TileSettings}.Execute(Context(0));
 			if (Planned.GetStatus() == EImagePipelineResultStatus::Failure) return FResult::Failure(Planned.GetError());
@@ -90,13 +90,14 @@ void ATerrainDownloadActor::SpawnLandscape()
 			if (Downloaded.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
-			auto Opened = FOpenTiles::Execute(Downloaded.TakeOutput(), Context(2));
+			auto Opened = FOpenTiles{}.Execute(Downloaded.TakeOutput(), Context(2));
 			if (Opened.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return FResult::Failure(Opened.GetError());
 			if (Opened.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
-			auto Mosaicked = FBuildMosaic::Execute(Opened.TakeOutput(), Context(3));
+			auto Tiles = Opened.TakeOutput();
+			auto Mosaicked = FBuildMosaic{}.Execute(Tiles, Context(3));
 			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return FResult::Failure(Mosaicked.GetError());
 			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
@@ -111,7 +112,7 @@ void ATerrainDownloadActor::SpawnLandscape()
 				return FResult::Cancelled();
 
 			auto Raster = Cropped.TakeOutput();
-			auto Encoded = FEncodePNG(PNGSettings).Execute(Raster, Context(5));
+			auto Encoded = FEncodeHeightmapPNG(PNGSettings).Execute(Raster, Context(5));
 			if (Encoded.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return Encoded;
 			if (Cancellation.IsCancellationRequested()) 

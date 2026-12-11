@@ -1,4 +1,4 @@
-#include "Blocks/SpawnLandscape.h"
+#include "SpawnLandscape.h"
 #include "Engine/World.h"
 #include "Engine/Level.h"
 #include "Landscape.h"
@@ -13,7 +13,7 @@ THIRD_PARTY_INCLUDES_END
 FSpawnLandscape::FSpawnLandscape(UWorld* World, bool bInEnabled, bool bInTrimPadding)
 	: TargetWorld(World), bEnabled(bInEnabled), bTrimPadding(bInTrimPadding) {}
 
-TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput Input, const FBlockContext& Context) const
+TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(const FInput& Input, const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -124,7 +124,6 @@ TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(FInput I
 		SectionsPerComponent, QuadsPerSection, HeightData, nullptr, MaterialLayers,
 		ELandscapeImportAlphamapType::Additive, {});
 	// Import has copied the samples into Unreal's Landscape textures.
-	Input.HeightData.Empty();
 	HeightData.Empty();
 	if (Landscape->LandscapeComponents.IsEmpty() || Context.Cancellation.IsCancellationRequested())
 	{

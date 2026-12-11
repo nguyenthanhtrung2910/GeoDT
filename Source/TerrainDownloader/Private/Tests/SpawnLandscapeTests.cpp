@@ -1,4 +1,4 @@
-#include "Blocks/SpawnLandscape.h"
+#include "SpawnLandscape.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Engine/World.h"
@@ -21,7 +21,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 	FSpawnLandscape Stage(World);
 	for (const FIntPoint Size : {FIntPoint(64, 64), FIntPoint(70, 50)})
 	{
-		FPNGResult Input;
+		FHeightMapResult Input;
 		Input.Width = Size.X;
 		Input.Height = Size.Y;
 		Input.HeightData.Init(32768, Size.X * Size.Y);
@@ -38,7 +38,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		Input.Encoding = {.MinElevationMeters = -100, .MaxElevationMeters = 3000};
 		const FHeightEncoding ExpectedEncoding = Input.Encoding;
 		const FGeoBounds SourceBounds = Input.Bounds;
-		auto Result = Stage.Execute(MoveTemp(Input), {});
+		auto Result = Stage.Execute(Input, {});
 		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 		auto Output = Result.TakeOutput();
 		ALandscape* Landscape = Output.Landscape.Get();
@@ -104,13 +104,13 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		}
 		else
 			TestTrue(TEXT("Auto-fit extends constant edge heights"), Readback.Contains(ExpectedHeights[0]) && !Readback.Contains(0));
-		FPNGResult TrimInput;
+		FHeightMapResult TrimInput;
 		TrimInput.Width = Size.X;
 		TrimInput.Height = Size.Y;
 		TrimInput.Bounds = SourceBounds;
 		TrimInput.Encoding = ExpectedEncoding;
 		TrimInput.HeightData = ExpectedHeights;
-		auto TrimResult = FSpawnLandscape(World, true, true).Execute(MoveTemp(TrimInput), {});
+		auto TrimResult = FSpawnLandscape(World, true, true).Execute(TrimInput, {});
 		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == EImagePipelineResultStatus::Success))
 		{
 			auto TrimOutput = TrimResult.TakeOutput();
@@ -131,9 +131,9 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		}
 		World->DestroyActor(Landscape);
 	}
-	FPNGResult Invalid;
+	FHeightMapResult Invalid;
 	Invalid.Width = Invalid.Height = 64;
-	TestTrue(TEXT("Invalid sample count fails"), Stage.Execute(MoveTemp(Invalid), {}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Invalid sample count fails"), Stage.Execute(Invalid, {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
 	TestTrue(TEXT("Cancelled run does not spawn"), Stage.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);

@@ -1,4 +1,5 @@
 #include "Blocks/OpenTiles.h"
+#include "Blocks/BuildMosaic.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -47,8 +48,10 @@ bool FOpenTilesTest::RunTest(const FString&)
 		auto& Neighbor = Input.Emplace_GetRef();
 		Neighbor.Id = {2, 2, 1};
 		Neighbor.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
-		auto Result = FOpenTiles().Execute(MoveTemp(Input), {});
+		auto Result = FOpenTiles().Execute(Input, {});
 		if (!TestTrue(TEXT("Decode into MEM succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		TestEqual(TEXT("Opening preserves caller bytes"), Input[0].DownloadedBytes.Num(), static_cast<int32>(Length));
+		Input.Empty(); // The caller decides when compressed input is released.
 		auto Tiles = Result.TakeOutput();
 		GDALDatasetH Dataset = const_cast<GDALDataset*>(Tiles[0].GetDataset());
 		TestNotNull(TEXT("Tile owns dataset"), Dataset);
@@ -89,9 +92,87 @@ bool FOpenTilesTest::RunTest(const FString&)
 		TestTrue(TEXT("Adjacent tiles share edge sample coordinates"), FMath::IsNearlyEqual(
 			Transform[0] + 3.5 * Transform[1], NeighborTransform[0] + 0.5 * NeighborTransform[1], 1.e-7));
 	}
+	// Format detection is independent of sample layout. RGB images keep Byte bands
+	// and cover the tile footprint without the elevation grid's half-pixel margin.
+	FRasterDataset Image{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 8, 3, GDT_Byte, nullptr))};
+	if (!TestNotNull(TEXT("RGB fixture"), Image.GetDataset())) return false;
+	for (int32 Band = 1; Band <= 3; ++Band)
+		if (!TestTrue(TEXT("Fill RGB band"), GDALFillRaster(GDALGetRasterBand(
+			const_cast<GDALDataset*>(Image.GetDataset()), Band), Band * 60, 0) == CE_None)) return false;
+	for (const char* Format : {"PNG", "JPEG"})
+	{
+		const FString Path{TEXT("/vsimem/OpenImageTest_") + FGuid::NewGuid().ToString()};
+		const FTCHARToUTF8 PathUtf8{*Path};
+		ON_SCOPE_EXIT { VSIUnlink(PathUtf8.Get()); };
+		FRasterDataset Encoded{static_cast<GDALDataset*>(GDALCreateCopy(GDALGetDriverByName(Format),
+			PathUtf8.Get(), const_cast<GDALDataset*>(Image.GetDataset()), FALSE, nullptr, nullptr, nullptr))};
+		if (!TestNotNull(TEXT("Encode image"), Encoded.GetDataset())) return false;
+		if (!TestFalse(TEXT("Finalize image"), Encoded.Close().IsSet())) return false;
+		vsi_l_offset Length{};
+		const GByte* Buffer = VSIGetMemFileBuffer(PathUtf8.Get(), &Length, FALSE);
+		if (!TestTrue(TEXT("Encoded image bytes"), Buffer && Length > 0 && Length <= MAX_int32)) return false;
+		TArray<FTileBytes> Input{};
+		auto& Tile = Input.Emplace_GetRef();
+		Tile.Id = {.Level = 2, .Column = 1, .Row = 1};
+		Tile.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
+		auto Result = FOpenTiles{{.PixelLayout = ETilePixelLayout::ImagePixels}}.Execute(Input, {});
+		if (!TestTrue(TEXT("Auto-detect image bytes"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		auto Tiles = Result.TakeOutput();
+		GDALDatasetH Dataset = const_cast<GDALDataset*>(Tiles[0].GetDataset());
+		TestTrue(TEXT("Image is writable"), GDALGetAccess(Dataset) == GA_Update);
+		TestEqual(TEXT("RGB bands preserved"), GDALGetRasterCount(Dataset), 3);
+		for (int32 Band = 1; Band <= 3; ++Band)
+		{
+			GDALRasterBandH RasterBand = GDALGetRasterBand(Dataset, Band);
+			TestTrue(TEXT("Byte type preserved"), GDALGetRasterDataType(RasterBand) == GDT_Byte);
+			uint8 PixelsRead[64]{};
+			if (!TestTrue(TEXT("Read image after source release"), GDALRasterIO(RasterBand, GF_Read,
+				0, 0, 8, 8, PixelsRead, 8, 8, GDT_Byte, 0, 0) == CE_None)) return false;
+			const int32 Tolerance = FCStringAnsi::Strcmp(Format, "PNG") == 0 ? 0 : 3;
+			for (uint8 Pixel : PixelsRead)
+				TestTrue(TEXT("RGB values preserved within encoding precision"), FMath::Abs(int32(Pixel) - Band * 60) <= Tolerance);
+		}
+		double Transform[6]{};
+		TestTrue(TEXT("Image geotransform"), GDALGetGeoTransform(Dataset, Transform) == CE_None);
+		constexpr double Span = 10018754.171394622;
+		TestEqual(TEXT("Image west outer edge"), Transform[0], -Span);
+		TestEqual(TEXT("Image north outer edge"), Transform[3], Span);
+		TestEqual(TEXT("Image pixel width"), Transform[1], Span / 8);
+		TestEqual(TEXT("Image pixel height"), Transform[5], -Span / 8);
+		TestEqual(TEXT("Area metadata"), FString(UTF8_TO_TCHAR(GDALGetMetadataItem(Dataset, "AREA_OR_POINT", nullptr))), FString(TEXT("Area")));
+		auto Bounds = Tiles[0].GetBounds();
+		if (!TestTrue(TEXT("Image bounds"), Bounds.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		const auto Footprint = Bounds.TakeOutput();
+		TestEqual(TEXT("No east half-pixel margin"), Footprint.MaxX, 0.0);
+		TestEqual(TEXT("No south half-pixel margin"), Footprint.MinY, 0.0);
+		// At zoom 14, subtracting rounded tile edges gave adjacent tiles slightly
+		// different pixel sizes. Both layouts must pass the strict mosaic check.
+		for (const ETilePixelLayout Layout : {ETilePixelLayout::ImagePixels, ETilePixelLayout::SharedEdgeSamples})
+		{
+			TArray<FTileBytes> Adjacent{};
+			for (int32 Column : {10000, 10001})
+			{
+				auto& Bytes = Adjacent.Emplace_GetRef();
+				Bytes.Id = {.Level = 14, .Column = Column, .Row = 4000};
+				Bytes.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
+			}
+			auto Opened = FOpenTiles{{.PixelLayout = Layout}}.Execute(Adjacent, {});
+			if (!TestTrue(TEXT("Open zoom 14 tiles"), Opened.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+			auto Rasters = Opened.TakeOutput();
+			double First[6]{}, Second[6]{};
+			GDALGetGeoTransform(const_cast<GDALDataset*>(Rasters[0].GetDataset()), First);
+			GDALGetGeoTransform(const_cast<GDALDataset*>(Rasters[1].GetDataset()), Second);
+			TestEqual(TEXT("Exactly identical X pixel size"), First[1], Second[1]);
+			TestEqual(TEXT("Exactly identical Y pixel size"), First[5], Second[5]);
+			constexpr double TileSpan = 40075016.685578488 / 16384;
+			TestEqual(TEXT("Pixel size derives directly from zoom span"), First[1], TileSpan / (Layout == ETilePixelLayout::ImagePixels ? 8 : 7));
+			auto Merged = FBuildMosaic{{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource}}.Execute(Rasters, {});
+			TestTrue(TEXT("Strict mosaic accepts adjacent zoom 14 tiles"), Merged.GetStatus() == EImagePipelineResultStatus::Success);
+		}
+	}
 	TArray<FTileBytes> EmptyBytes;
 	EmptyBytes.Emplace();
-	TestTrue(TEXT("Empty payload rejected"), FOpenTiles().Execute(MoveTemp(EmptyBytes), {}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Empty payload rejected"), FOpenTiles().Execute(EmptyBytes, {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
 	TestTrue(TEXT("Cancellation honored"), FOpenTiles().Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);

@@ -29,7 +29,7 @@ bool FCropRasterTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < Pixels.Num(); ++Index) Pixels[Index] = float(Index / Size * 10 + Index % Size);
 		TestTrue(TEXT("Write fixture"), GDALRasterIO(GDALGetRasterBand(const_cast<GDALDataset*>(Tile.GetDataset()), 1), GF_Write,
 			0, 0, Size, Size, Pixels.GetData(), Size, Size, GDT_Float32, 0, 0) == CE_None);
-		return FBuildMosaic().Execute(MoveTemp(Tiles), {});
+		return FBuildMosaic().Execute(Tiles, {});
 	};
 	// Same operation in projected meters and US survey feet, without rescaling coordinates.
 	for (const FGeoBounds& Full : TArray<FGeoBounds>{

@@ -1,6 +1,6 @@
 #include "Blocks/CropRaster.h"
 
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockParams.h"
 #include "Misc/ScopeExit.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -54,9 +54,8 @@ TImagePipelineResult<FCropRaster::FOutput> FCropRaster::Execute(const FInput& In
 		return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
 	}, &Cancellation);
 	int UsageError = FALSE;
-	FRasterDataset Crop;
 	const GDALDatasetH Cropped = GDALTranslate("", Source, Options, &UsageError);
-	Crop = FRasterDataset{static_cast<GDALDataset*>(Cropped)};
+	FRasterDataset Crop = FRasterDataset{static_cast<GDALDataset*>(Cropped)};
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!Cropped || UsageError)
 		return FResult::Failure({

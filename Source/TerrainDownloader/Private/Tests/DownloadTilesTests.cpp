@@ -71,7 +71,7 @@ bool FDownloadTilesTest::RunTest(const FString&)
         [Tiles = MoveTemp(BlockingTiles), Token = BlockingCancellation.GetToken()]() mutable
         {
             // Caller chooses to wait synchronously for this asynchronous block.
-            return FDownloadTiles({}).Execute(MoveTemp(Tiles), {Token, {}}).Consume();
+            return FDownloadTiles({}).Execute(Tiles, {Token, {}}).Consume();
         });
     if (!TestTrue(TEXT("HTTP pipeline completes without game-thread ticks"),
         BlockingFuture.WaitFor(FTimespan::FromSeconds(10))))
@@ -103,7 +103,7 @@ bool FDownloadTilesTest::RunTest(const FString&)
         Settings.TimeoutSeconds = 5;
         Settings.MaxResidentBytes = Budget;
         FTerrainCancellationSource Cancellation;
-        auto Future = FDownloadTiles(Settings).Execute(MoveTemp(Tiles), {Cancellation.GetToken(), {}});
+        auto Future = FDownloadTiles(Settings).Execute(Tiles, {Cancellation.GetToken(), {}});
         ADD_LATENT_AUTOMATION_COMMAND(FCheckTileDownload(MoveTemp(Future), this, Expected, Paths.Num(), Cancellation, bCancel));
     };
     Queue({TEXT("/one"), TEXT("/two"), TEXT("/retry")}, EImagePipelineResultStatus::Success, 1024, false);

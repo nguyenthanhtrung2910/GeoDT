@@ -62,6 +62,14 @@ struct FTileBytes
 	TArray<uint8> DownloadedBytes;
 };
 
+enum class ETilePixelLayout : uint8
+{
+	// First and last sample centers lie on the tile boundaries.
+	SharedEdgeSamples,
+	// Tile boundaries are the outer edges of the image pixels.
+	ImagePixels
+};
+
 // Move-only owner shared by decoded tiles, mosaics and cropped rasters.
 struct TERRAINDOWNLOADER_API FRasterDataset
 {
@@ -75,13 +83,19 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
 	
 	const GDALDataset* GetDataset() const { return OwnedDataset; }
-	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
-	TOptional<FImagePipelineError> Close();
 	// Axis-aligned extent of all four outer pixel corners, in the dataset CRS.
 	TImagePipelineResult<FGeoBounds> GetBounds() const;
-
-	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds);
+	
+	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
+	TOptional<FImagePipelineError> Close();
+	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds,
+		ETilePixelLayout PixelLayout = ETilePixelLayout::SharedEdgeSamples) const;
+	// Explicit span avoids subtracting rounded map coordinates to recover pixel size.
+	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds, const FVector2D& Span,
+		ETilePixelLayout PixelLayout) const;
 	bool SetPointSamples();
+	// Preserve Point/Area metadata, including its absence, from another raster.
+	bool CopyAreaOrPoint(const FRasterDataset& Source);
 
 protected:
 	void CloseDataset();
@@ -111,7 +125,15 @@ struct FHeightEncoding
 	double MaxElevationMeters = 0.0;
 };
 
-struct FPNGResult
+struct FImageryResult
+{
+	// Outer pixel edges, in the source dataset's CRS and units.
+	FGeoBounds Bounds;
+	FIntPoint Resolution{};
+	FString FilePath;
+};
+
+struct FHeightMapResult
 {
 	// Uncompressed UInt16 samples in row-major order, starting at the top-left.
 	// Valid heights use 1..65535; zero is missing data. Ready for a Landscape stage.

@@ -1,0 +1,64 @@
+#include "Blocks/EncodeImagePNG.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "HAL/FileManager.h"
+THIRD_PARTY_INCLUDES_START
+#include "gdal.h"
+THIRD_PARTY_INCLUDES_END
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodeImagePNGTest, "GeoSim.Terrain.EncodeImagePNG",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FEncodeImagePNGTest::RunTest(const FString&)
+{
+	const FString Directory = FPaths::ProjectSavedDir() / TEXT("TerrainTests") / FGuid::NewGuid().ToString();
+	ON_SCOPE_EXIT { IFileManager::Get().DeleteDirectory(*Directory, false, true); };
+	for (const GDALDataType Type : {GDT_Byte, GDT_UInt16})
+	for (const int32 Bands : {3, 4})
+	{
+		FRasterDataset Source{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 2, Bands, Type, nullptr))};
+		if (!TestNotNull(TEXT("Fixture dataset"), Source.GetDataset())) return false;
+		if (!TestFalse(TEXT("Fixture bounds"), Source.AddGeoreference({
+			.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = 10, .MinY = 20, .MaxX = 13, .MaxY = 22
+		}, ETilePixelLayout::ImagePixels).IsSet())) return false;
+		GDALDatasetH Dataset = const_cast<GDALDataset*>(Source.GetDataset());
+		for (int32 Band = 1; Band <= Bands; ++Band)
+		{
+			uint16 Values[6]{0, 1, uint16(Band * 20), 127, 200, uint16(Type == GDT_Byte ? 255 : 60000)};
+			if (!TestTrue(TEXT("Write fixture"), GDALRasterIO(GDALGetRasterBand(Dataset, Band), GF_Write,
+				0, 0, 3, 2, Values, 3, 2, GDT_UInt16, 0, 0) == CE_None)) return false;
+		}
+		const FString Path = Directory / FString::Printf(TEXT("Image_%d_%d.png"), int32(Type), Bands);
+		auto Result = FEncodeImagePNG{{.FilePath = Path}}.Execute(Source, {});
+		if (!TestTrue(TEXT("Save image"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		const auto Output = Result.TakeOutput();
+		TestEqual(TEXT("Image dimensions"), Output.Resolution, FIntPoint(3, 2));
+		TestEqual(TEXT("Saved path"), Output.FilePath, FPaths::ConvertRelativePathToFull(Path));
+		TestEqual(TEXT("Bounds preserve CRS units"), Output.Bounds.MinX, 10.0);
+		TestEqual(TEXT("Bounds preserve outer edges"), Output.Bounds.MaxY, 22.0);
+		FRasterDataset Readback{static_cast<GDALDataset*>(GDALOpen(TCHAR_TO_UTF8(*Output.FilePath), GA_ReadOnly))};
+		if (!TestNotNull(TEXT("Reopen PNG"), Readback.GetDataset())) return false;
+		GDALDatasetH Saved = const_cast<GDALDataset*>(Readback.GetDataset());
+		TestEqual(TEXT("Preserve band count"), GDALGetRasterCount(Saved), Bands);
+		for (int32 Band = 1; Band <= Bands; ++Band)
+		{
+			GDALRasterBandH SavedBand = GDALGetRasterBand(Saved, Band);
+			TestTrue(TEXT("Preserve sample type"), GDALGetRasterDataType(SavedBand) == Type);
+			uint16 Pixels[6]{};
+			if (!TestTrue(TEXT("Read saved pixels"), GDALRasterIO(SavedBand, GF_Read, 0, 0, 3, 2, Pixels, 3, 2, GDT_UInt16, 0, 0) == CE_None)) return false;
+			const uint16 Expected[6]{0, 1, uint16(Band * 20), 127, 200, uint16(Type == GDT_Byte ? 255 : 60000)};
+			for (int32 Index = 0; Index < 6; ++Index) TestEqual(TEXT("Exact pixel/alpha value"), Pixels[Index], Expected[Index]);
+		}
+		if (Bands == 4) TestTrue(TEXT("Alpha channel preserved"), GDALGetRasterColorInterpretation(GDALGetRasterBand(Saved, 4)) == GCI_AlphaBand);
+		TestTrue(TEXT("Missing path rejected"), FEncodeImagePNG{{}}.Execute(Source, {}).GetStatus() == EImagePipelineResultStatus::Failure);
+	}
+	FTerrainCancellationSource Cancellation{};
+	Cancellation.Cancel();
+	TestTrue(TEXT("Cancellation honored"), FEncodeImagePNG{{}}.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	return true;
+}
+#endif

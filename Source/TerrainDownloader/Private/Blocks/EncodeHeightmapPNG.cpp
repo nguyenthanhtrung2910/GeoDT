@@ -1,10 +1,10 @@
-#include "Blocks/EncodePNG.h"
+#include "Blocks/EncodeHeightmapPNG.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
 #include <limits>
 
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockParams.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
@@ -12,9 +12,9 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_string.h"
 THIRD_PARTY_INCLUDES_END
 
-FEncodePNG::FEncodePNG(FPNGParams InSettings) : Settings(MoveTemp(InSettings)) {}
+FEncodeHeightmapPNG::FEncodeHeightmapPNG(FPNGParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TImagePipelineResult<FEncodePNG::FOutput> FEncodePNG::Execute(const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(const FInput& Input, const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	// GDAL read APIs require a mutable C handle; writes target independent datasets.

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Blocks/BlockContext.h"
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockContext.h"
+#include "Pipeline/BlockParams.h"
 
 // Download planned tiles into bounded in-memory buffers with retries and cancellation.
 class TERRAINDOWNLOADER_API FDownloadTiles
@@ -12,7 +12,7 @@ public:
 
 	explicit FDownloadTiles(FDownloadParams Settings);
 
-	TFuture<TImagePipelineResult<FOutput>> Execute(FInput Input, const FBlockContext& Context) const;
+	TFuture<TImagePipelineResult<FOutput>> Execute(const FInput& Input, const FBlockContext& Context) const;
 
 private:
 	FDownloadParams Settings;

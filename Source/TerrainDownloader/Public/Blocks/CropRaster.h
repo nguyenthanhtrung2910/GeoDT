@@ -1,7 +1,7 @@
 #pragma once
 
-#include "Blocks/BlockContext.h"
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockContext.h"
+#include "Pipeline/BlockParams.h"
 
 // Copy a rectangular crop with GDALTranslate, retaining the mosaic's CRS and resolution.
 class TERRAINDOWNLOADER_API FCropRaster

@@ -1,19 +1,22 @@
 #pragma once
 
-#include "Blocks/BlockContext.h"
-#include "Blocks/BlockParams.h"
+#include "Pipeline/BlockContext.h"
+#include "Pipeline/BlockParams.h"
 
-// Decode LERC bytes into writable MEM datasets and georeference the elevation sample grids from tile IDs.
+// Auto-detect LERC, JPEG or PNG and copy into writable MEM datasets georeferenced from tile IDs.
 class TERRAINDOWNLOADER_API FOpenTiles
 {
 public:
 	using FInput = TArray<FTileBytes>;
 	using FOutput = TArray<FRasterDataset>;
 
-	static TImagePipelineResult<FOutput> Execute(FInput Input, const FBlockContext& Context);
+	explicit FOpenTiles(FOpenTilesParams InParams = {});
+	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
 
 private:
+	FOpenTilesParams Params;
+
 	// An unset optional means success; otherwise it contains the operation's error.
-	static TOptional<FImagePipelineError> FillDataset(FRasterDataset& Tile, FTileBytes& Bytes, const FBlockContext& Context);
-	static TOptional<FImagePipelineError> FillBounds(FGeoBounds& Bounds, const FElevationTileId& Id);
+	static TOptional<FImagePipelineError> FillDataset(FRasterDataset& Tile, const FTileBytes& Bytes, const FBlockContext& Context);
+	static TOptional<FImagePipelineError> FillBounds(FGeoBounds& Bounds, const FElevationTileId& Id, double& Span);
 };

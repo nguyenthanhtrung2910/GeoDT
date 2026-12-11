@@ -138,7 +138,19 @@ bool FRasterDataset::SetPointSamples()
 	return OwnedDataset && GDALSetMetadataItem(OwnedDataset, "AREA_OR_POINT", "Point", nullptr) == CE_None;
 }
 
-TOptional<FImagePipelineError> FRasterDataset::AddGeoreference(const FGeoBounds& Bounds)
+bool FRasterDataset::CopyAreaOrPoint(const FRasterDataset& Source)
+{
+	return OwnedDataset && Source.OwnedDataset && GDALSetMetadataItem(OwnedDataset,
+		"AREA_OR_POINT", GDALGetMetadataItem(Source.OwnedDataset, "AREA_OR_POINT", nullptr), nullptr) == CE_None;
+}
+
+TOptional<FImagePipelineError> FRasterDataset::AddGeoreference(const FGeoBounds& Bounds, const ETilePixelLayout PixelLayout) const
+{
+	return AddGeoreference(Bounds, FVector2D{Bounds.MaxX - Bounds.MinX, Bounds.MaxY - Bounds.MinY}, PixelLayout);
+}
+
+TOptional<FImagePipelineError> FRasterDataset::AddGeoreference(const FGeoBounds& Bounds,
+    const FVector2D& Span, const ETilePixelLayout PixelLayout) const
 {
     if (!OwnedDataset || !Bounds.IsValid())
         return FImagePipelineError{
@@ -146,25 +158,28 @@ TOptional<FImagePipelineError> FRasterDataset::AddGeoreference(const FGeoBounds&
         };
     const int32 Width = GDALGetRasterXSize(OwnedDataset);
     const int32 Height = GDALGetRasterYSize(OwnedDataset);
-    if (Width < 2 || Height < 2)
+    const bool bSharedEdge = PixelLayout == ETilePixelLayout::SharedEdgeSamples;
+    if (Width < (bSharedEdge ? 2 : 1) || Height < (bSharedEdge ? 2 : 1))
         return FImagePipelineError{
-            .Code = TEXT("InvalidElevationGrid"),
-            .Message = TEXT("Elevation tiles require at least two samples per axis.")
+            .Code = TEXT("InvalidRasterSize"),
+            .Message = TEXT("Shared-edge grids require two samples per axis; images require at least one pixel.")
         };
 
     OGRSpatialReference SpatialReference;
     if (SpatialReference.SetFromUserInput(TCHAR_TO_UTF8(*Bounds.CoordinateReferenceSystem)) != OGRERR_NONE)
         return FImagePipelineError{.Code = TEXT("InvalidCRS"), .Message = TEXT("Cannot initialize the tile CRS.")};
     SpatialReference.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
-    // Edge samples are shared. GDAL's transform addresses pixel corners, so extend
-    // half a sample beyond the footprint to place pixel centers on the boundaries.
-    const double ResolutionX = (Bounds.MaxX - Bounds.MinX) / (Width - 1);
-    const double ResolutionY = (Bounds.MaxY - Bounds.MinY) / (Height - 1);
-    const double Transform[6] = {Bounds.MinX - ResolutionX / 2, ResolutionX, 0,
-        Bounds.MaxY + ResolutionY / 2, 0, -ResolutionY};
+    // Shared-edge sample centers include both boundaries, requiring a half-pixel
+    // margin. Normal image pixels instead fill the tile footprint edge to edge.
+    if (!FMath::IsFinite(Span.X) || !FMath::IsFinite(Span.Y) || Span.X <= 0 || Span.Y <= 0)
+        return FImagePipelineError{.Code = TEXT("InvalidRasterSpan"), .Message = TEXT("Raster spans must be finite and positive in CRS units.")};
+    const double ResolutionX = Span.X / (Width - (bSharedEdge ? 1 : 0));
+    const double ResolutionY = Span.Y / (Height - (bSharedEdge ? 1 : 0));
+    const double Transform[6] = {Bounds.MinX - (bSharedEdge ? ResolutionX / 2 : 0), ResolutionX, 0,
+        Bounds.MaxY + (bSharedEdge ? ResolutionY / 2 : 0), 0, -ResolutionY};
     if (GDALSetSpatialRef(OwnedDataset, &SpatialReference) != CE_None
         || GDALSetGeoTransform(OwnedDataset, Transform) != CE_None
-        || !SetPointSamples())
+        || GDALSetMetadataItem(OwnedDataset, "AREA_OR_POINT", bSharedEdge ? "Point" : "Area", nullptr) != CE_None)
         return FImagePipelineError{
             .Code = TEXT("GeoreferenceFailed"), .Message = TEXT("Cannot assign the tile CRS and geotransform.")
         };

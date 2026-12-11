@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Blocks/BlockContext.h"
+#include "Pipeline/BlockContext.h"
 #include "Pipeline/BlockIOs.h"
 
 class ALandscape;
@@ -17,11 +17,11 @@ struct FSpawnLandscapeResult
 class TERRAINDOWNLOADER_API FSpawnLandscape
 {
 public:
-	using FInput = FPNGResult;
+	using FInput = FHeightMapResult;
 	using FOutput = FSpawnLandscapeResult;
 
 	explicit FSpawnLandscape(UWorld* World, bool bEnabled = true, bool bTrimPadding = false);
-	TImagePipelineResult<FOutput> Execute(FInput Input, const FBlockContext& Context) const;
+	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
 
 private:
 	TWeakObjectPtr<UWorld> TargetWorld;

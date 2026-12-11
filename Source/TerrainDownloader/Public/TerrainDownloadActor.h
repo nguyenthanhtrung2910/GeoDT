@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Blocks/BlockContext.h"
+#include "Pipeline/BlockContext.h"
 #include "TerrainDownloadActor.generated.h"
 
 class ALandscape;

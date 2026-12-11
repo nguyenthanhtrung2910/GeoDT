@@ -18,6 +18,24 @@ struct FDownloadParams
 	int64 MaxResidentBytes = 256LL * 1024 * 1024;
 };
 
+struct FOpenTilesParams
+{
+	ETilePixelLayout PixelLayout = ETilePixelLayout::SharedEdgeSamples;
+};
+
+enum class EMosaicNoDataPolicy : uint8
+{
+	// Retain source NoData/masks without adding an output NoData value.
+	PreserveSource,
+	// Floating-point elevation mosaics use NaN for uncovered pixels.
+	NaN
+};
+
+struct FBuildMosaicParams
+{
+	EMosaicNoDataPolicy NoDataPolicy = EMosaicNoDataPolicy::NaN;
+};
+
 struct FCropParams
 {
 	// Requested bounds use their own CRS and native units; GDAL converts the crop window.
@@ -28,5 +46,10 @@ struct FPNGParams
 {
 	// Always return height samples; optionally also serialize them to a PNG file.
 	bool bSaveToFile = true;
+	FString FilePath;
+};
+
+struct FImagePNGParams
+{
 	FString FilePath;
 };
