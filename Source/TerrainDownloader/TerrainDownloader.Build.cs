@@ -12,6 +12,7 @@ public class TerrainDownloader : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			[
 				"HTTP",
+                "AssetTools",
 				"Json",
 				"Landscape",
 				"LandscapeEditor",

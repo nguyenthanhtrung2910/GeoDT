@@ -1,4 +1,4 @@
-#include "SpawnLandscape.h"
+#include "LandscapeGenerator.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Engine/World.h"
@@ -18,7 +18,8 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 {
 	UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
 	if (!TestNotNull(TEXT("Editor test world"), World)) return false;
-	FSpawnLandscape Stage(World);
+	auto* Generator = World->SpawnActor<ALandscapeGenerator>();
+	if (!TestNotNull(TEXT("Generator actor"), Generator)) return false;
 	for (const FIntPoint Size : {FIntPoint(64, 64), FIntPoint(70, 50)})
 	{
 		FHeightMapResult Input;
@@ -40,10 +41,11 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		const double ExpectedMinElevation = Input.MinElevationMeters;
 		const double ExpectedMaxElevation = Input.MaxElevationMeters;
 		const FGeoBounds SourceBounds = Input.Bounds;
-		auto Result = Stage.Execute(Input, {});
-		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-		auto Output = Result.TakeOutput();
-		ALandscape* Landscape = Output.Landscape.Get();
+		auto Error = Generator->SpawnLandscape(Input);
+		if (!TestTrue(TEXT("Landscape import succeeds"), !Error.IsSet())) return false;
+		const auto* Output = Generator;
+		const FIntPoint UntrimmedResolution{Generator->Resolution};
+		ALandscape* Landscape = Output->SpawnedLandscape.Get();
 		if (!TestNotNull(TEXT("Landscape actor returned"), Landscape)) return false;
 		TestTrue(TEXT("Rotation unchanged"), Landscape->GetActorRotation().IsZero());
 		const FVector Scale = Landscape->GetActorScale3D();
@@ -72,19 +74,19 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 			return false;
 		}
 		const FIntPoint Components = Landscape->ComputeComponentCounts();
-		TestEqual(TEXT("Fitted width matches component layout"), Output.Resolution.X, Components.X * Landscape->ComponentSizeQuads + 1);
-		TestEqual(TEXT("Fitted height matches component layout"), Output.Resolution.Y, Components.Y * Landscape->ComponentSizeQuads + 1);
-		TestEqual(TEXT("Minimum elevation retained"), Output.MinElevationMeters, ExpectedMinElevation);
-		TestEqual(TEXT("Maximum elevation retained"), Output.MaxElevationMeters, ExpectedMaxElevation);
+		TestEqual(TEXT("Fitted width matches component layout"), Output->Resolution.X, Components.X * Landscape->ComponentSizeQuads + 1);
+		TestEqual(TEXT("Fitted height matches component layout"), Output->Resolution.Y, Components.Y * Landscape->ComponentSizeQuads + 1);
+		TestEqual(TEXT("Minimum elevation retained"), Output->MinElevationMeters, ExpectedMinElevation);
+		TestEqual(TEXT("Maximum elevation retained"), Output->MaxElevationMeters, ExpectedMaxElevation);
 		TArray<uint16> Readback;
-		Readback.SetNumZeroed(Output.Resolution.X * Output.Resolution.Y);
+		Readback.SetNumZeroed(Output->Resolution.X * Output->Resolution.Y);
 		{
 			FLandscapeEditDataInterface Data(Landscape->GetLandscapeInfo(), Landscape->GetLayersConst()[0].EditLayer->GetGuid(), false);
-			Data.GetHeightDataFast(0, 0, Output.Resolution.X - 1, Output.Resolution.Y - 1, Readback.GetData(), 0);
+			Data.GetHeightDataFast(0, 0, Output->Resolution.X - 1, Output->Resolution.Y - 1, Readback.GetData(), 0);
 		}
 		if (Size.X == 64)
 		{
-			TestEqual(TEXT("Exact-fitting width"), Output.Resolution.X, 64);
+			TestEqual(TEXT("Exact-fitting width"), Output->Resolution.X, 64);
 			TestTrue(TEXT("Landscape contains input samples"), Readback == ExpectedHeights);
 			if (FParse::Param(FCommandLine::Get(), TEXT("TerrainLandscapeRenderTest")))
 			{
@@ -92,7 +94,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 			TArray<uint16> Rendered;
 			Rendered.SetNumZeroed(Readback.Num());
 			FLandscapeEditLayerRenderHeightParams Render;
-			Render.Bounds = FIntRect(0, 0, Output.Resolution.X, Output.Resolution.Y);
+			Render.Bounds = FIntRect(0, 0, Output->Resolution.X, Output->Resolution.Y);
 			Render.ActiveEditLayers.Init(true, Landscape->GetLayersConst().Num());
 			Render.CpuResult = Rendered;
 			if (TestTrue(TEXT("Render combined Landscape height layers"), Landscape->SelectiveRenderEditLayersHeightmaps(Render)))
@@ -113,16 +115,16 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		TrimInput.MinElevationMeters = ExpectedMinElevation;
 		TrimInput.MaxElevationMeters = ExpectedMaxElevation;
 		TrimInput.HeightData = ExpectedHeights;
-		auto TrimResult = FSpawnLandscape(World, true, true).Execute(TrimInput, {});
-		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == EImagePipelineResultStatus::Success))
+		auto TrimError = Generator->SpawnLandscape(TrimInput, true);
+		if (TestTrue(TEXT("Optional padding trim succeeds"), !TrimError.IsSet()))
 		{
-			auto TrimOutput = TrimResult.TakeOutput();
-			ALandscape* Trimmed = TrimOutput.Landscape.Get();
+			const auto* TrimOutput = Generator;
+			ALandscape* Trimmed = TrimOutput->SpawnedLandscape.Get();
 			if (TestNotNull(TEXT("Trimmed Landscape"), Trimmed))
 			{
 				const int32 Quads = Landscape->ComponentSizeQuads;
-				const int32 RemoveX = FMath::DivideAndRoundUp(FMath::Max(Output.Resolution.X - Size.X, 0), Quads);
-				const int32 RemoveY = FMath::DivideAndRoundUp(FMath::Max(Output.Resolution.Y - Size.Y, 0), Quads);
+				const int32 RemoveX = FMath::DivideAndRoundUp(FMath::Max(UntrimmedResolution.X - Size.X, 0), Quads);
+				const int32 RemoveY = FMath::DivideAndRoundUp(FMath::Max(UntrimmedResolution.Y - Size.Y, 0), Quads);
 				TestEqual(TEXT("Trimmed columns use ceiling of padding"), Trimmed->ComputeComponentCounts().X, FMath::Max(Components.X - RemoveX, 1));
 				TestEqual(TEXT("Trimmed rows use ceiling of padding"), Trimmed->ComputeComponentCounts().Y, FMath::Max(Components.Y - RemoveY, 1));
 				TestTrue(TEXT("Trimming preserves sample spacing and elevation scale"), Trimmed->GetActorScale3D().Equals(Scale));
@@ -136,11 +138,8 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 	}
 	FHeightMapResult Invalid;
 	Invalid.Width = Invalid.Height = 64;
-	TestTrue(TEXT("Invalid sample count fails"), Stage.Execute(Invalid, {}).GetStatus() == EImagePipelineResultStatus::Failure);
-	FTerrainCancellationSource Cancellation;
-	Cancellation.Cancel();
-	TestTrue(TEXT("Cancelled run does not spawn"), Stage.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
-	TestTrue(TEXT("Missing world fails"), FSpawnLandscape(nullptr).Execute({}, {}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Invalid sample count fails"), Generator->SpawnLandscape(Invalid).IsSet());
+	World->DestroyActor(Generator);
 	return true;
 }
 #endif

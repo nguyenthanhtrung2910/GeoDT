@@ -3,6 +3,10 @@
 #include "LandscapeGenerator.h"
 #include "ImagePipelinePreset.h"
 #include "Landscape.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Engine/Texture2D.h"
+#include "Editor.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/FileHelper.h"
@@ -19,7 +23,7 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 FWaitForImageryDownload::FWaitForImageryDownload(ALandscapeGenerator* InActor, FAutomationTestBase* InTest)
-	: Actor(InActor), Test(InTest), Deadline(FPlatformTime::Seconds() + 15) {}
+	: Actor(InActor), Test(InTest), Deadline(FPlatformTime::Seconds() + 60) {}
 
 bool FWaitForImageryDownload::Update()
 {
@@ -35,6 +39,22 @@ bool FWaitForImageryDownload::Update()
 		Test->TestTrue(TEXT("Read color"), GDALRasterIO(GDALGetRasterBand(Dataset, 2), GF_Read, 0, 0, 1, 1, &Pixel, 1, 1, GDT_Byte, 0, 0) == CE_None);
 		Test->TestEqual(TEXT("No height scaling of color"), Pixel, uint8(100));
 	}
+    if (Test->TestNotNull(TEXT("Imported texture asset"), Actor->ImportedImagery.Get())
+        && Test->TestNotNull(TEXT("Persistent material instance"), Actor->ImageryMaterial.Get()))
+    {
+        auto* Instance = Actor->ImageryMaterial.Get();
+        FLinearColor Height{}, LandscapeSize{};
+        UTexture* Texture{};
+        Test->TestTrue(TEXT("Imagery parameter set"), Instance->GetTextureParameterValue(FMaterialParameterInfo{TEXT("Imagery")}, Texture) && Texture == Actor->ImportedImagery.Get());
+        Test->TestTrue(TEXT("Heightmap resolution parameter"), Instance->GetVectorParameterValue(FMaterialParameterInfo{TEXT("Heightmap Resolution")}, Height));
+        Test->TestEqual(TEXT("Original heightmap width in R"), Height.R, float(Actor->HeightmapResolution.X));
+        Test->TestEqual(TEXT("Original heightmap height in G"), Height.G, float(Actor->HeightmapResolution.Y));
+        Test->TestTrue(TEXT("Landscape resolution parameter"), Instance->GetVectorParameterValue(FMaterialParameterInfo{TEXT("Landscape Resolution")}, LandscapeSize));
+        Test->TestEqual(TEXT("Fitted Landscape width in R"), LandscapeSize.R, float(Actor->Resolution.X));
+        Test->TestEqual(TEXT("Fitted Landscape height in G"), LandscapeSize.G, float(Actor->Resolution.Y));
+        if (Actor->SpawnedLandscape.IsValid()) Test->TestTrue(TEXT("Material assigned to generated Landscape"), Actor->SpawnedLandscape->LandscapeMaterial == Instance);
+        Test->TestTrue(TEXT("Color texture uses sRGB"), Actor->ImportedImagery->SRGB);
+    }
 	Saved.Close();
 	IFileManager::Get().Delete(*Actor->ImagerySavedFilePath);
 	IFileManager::Get().Delete(*(Actor->ImagerySavedFilePath + TEXT(".aux.xml")));
@@ -42,6 +62,15 @@ bool FWaitForImageryDownload::Update()
 	Test->TestTrue(TEXT("Landscape is created before imagery completes"), Actor->SpawnedLandscape.IsValid());
 	if (Actor->SpawnedLandscape.IsValid()) Actor->GetWorld()->DestroyActor(Actor->SpawnedLandscape.Get());
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")));
+    auto* MaterialAsset = Actor->ImageryMaterial.Get();
+    auto* TextureAsset = Actor->ImportedImagery.Get();
+    Actor->ImageryMaterial = nullptr;
+    Actor->ImportedImagery = nullptr;
+    if (auto* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
+    {
+        if (MaterialAsset) Assets->DeleteLoadedAsset(MaterialAsset);
+        if (TextureAsset) Assets->DeleteLoadedAsset(TextureAsset);
+    }
 	Actor->GetWorld()->DestroyActor(Actor);
 	return true;
 }

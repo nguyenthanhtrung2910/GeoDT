@@ -7,8 +7,9 @@
 #include "LandscapeGenerator.generated.h"
 
 class ALandscape;
+class UTexture2D;
+class UMaterialInstanceConstant;
 class UImagePipelinePreset;
-
 
 
 // Generate a Landscape from a heightmap preset, then optionally download imagery.
@@ -20,8 +21,8 @@ class TERRAINDOWNLOADER_API ALandscapeGenerator : public AActor
 public:
 	ALandscapeGenerator();
 
-    UPROPERTY(EditAnywhere, Category="Preset")
-    TObjectPtr<UImagePipelinePreset> Preset;
+	UPROPERTY(EditAnywhere, Category="Preset")
+	TObjectPtr<UImagePipelinePreset> Preset;
 
 	UPROPERTY(EditAnywhere, Category="Landscape",
 		meta=(ToolTip=
@@ -42,15 +43,24 @@ public:
 	double MinElevationMeters = 0;
 	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
 	double MaxElevationMeters = 0;
-    UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
-    FIntPoint ImageryResolution{};
-    UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
-    FString ImagerySavedFilePath;
+	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
+	FIntPoint ImageryResolution{};
+	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
+	FString ImagerySavedFilePath;
+	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
+	FIntPoint HeightmapResolution{};
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
+	TObjectPtr<UTexture2D> ImportedImagery;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
+	TObjectPtr<UMaterialInstanceConstant> ImageryMaterial;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
 
 	UFUNCTION(CallInEditor, Category="Pipeline", meta=(DisplayName="Generate Landscape"))
 	void GenerateLandscape();
+
+	// Editor/game-thread operation; updates the generated Landscape and its metadata.
+	TOptional<FImagePipelineError> SpawnLandscape(const FHeightMapResult& Heightmap, bool bTrimPadding = false);
 	UFUNCTION(CallInEditor, Category="Pipeline")
 	void CancelDownload();
 
@@ -58,6 +68,8 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
+	TOptional<FImagePipelineError> ApplyImageryMaterial(const FImageryResult& Image, const FIntPoint& HeightmapSize,
+	                                                    const FIntPoint& LandscapeSize);
 	void FinishRun(EImagePipelineResultStatus ResultStatus, const FImagePipelineError* Error = nullptr);
 	TOptional<FTerrainCancellationSource> ActiveCancellation;
 };
