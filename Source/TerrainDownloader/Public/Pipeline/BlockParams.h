@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Pipeline/BlockIOs.h"
+#include "BlockParams.generated.h"
 
 struct FTileParams
 {
@@ -19,6 +20,7 @@ struct FDownloadParams
 	int64 MaxResidentBytes = 256LL * 1024 * 1024;
 };
 
+UENUM()
 enum class ETilePixelLayout : uint8
 {
 	// First and last sample centers lie on the tile boundaries.
@@ -32,6 +34,7 @@ struct FGeoreferenceParams
 	ETilePixelLayout PixelLayout = ETilePixelLayout::SharedEdgeSamples;
 };
 
+UENUM()
 enum class EMosaicNoDataPolicy : uint8
 {
 	// Retain source NoData/masks without adding an output NoData value.

@@ -1,6 +1,11 @@
 #include "ImageryDownloaderTests.h"
 #if WITH_DEV_AUTOMATION_TESTS
-#include "ImageryDownloader.h"
+#include "LandscapeGenerator.h"
+#include "ImagePipelinePreset.h"
+#include "Landscape.h"
+#include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "Misc/FileHelper.h"
 #include "Pipeline/BlockIOs.h"
 #include "Engine/World.h"
 #include "Tests/AutomationEditorCommon.h"
@@ -10,17 +15,18 @@
 #include "HAL/FileManager.h"
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
+#include "cpl_vsi.h"
 THIRD_PARTY_INCLUDES_END
 
-FWaitForImageryDownload::FWaitForImageryDownload(AImageryDownloader* InActor, FAutomationTestBase* InTest)
+FWaitForImageryDownload::FWaitForImageryDownload(ALandscapeGenerator* InActor, FAutomationTestBase* InTest)
 	: Actor(InActor), Test(InTest), Deadline(FPlatformTime::Seconds() + 15) {}
 
 bool FWaitForImageryDownload::Update()
 {
 	if (Actor->bIsRunning && FPlatformTime::Seconds() < Deadline) return false;
 	Test->TestFalse(TEXT("Image download completes"), Actor->bIsRunning);
-	Test->TestEqual(TEXT("Cropped image dimensions"), Actor->Resolution, FIntPoint(4, 4));
-	FRasterDataset Saved{static_cast<GDALDataset*>(GDALOpen(TCHAR_TO_UTF8(*Actor->SavedFilePath), GA_ReadOnly))};
+	Test->TestEqual(TEXT("Cropped image dimensions"), Actor->ImageryResolution, FIntPoint(4, 4));
+	FRasterDataset Saved{static_cast<GDALDataset*>(GDALOpen(TCHAR_TO_UTF8(*Actor->ImagerySavedFilePath), GA_ReadOnly))};
 	if (Test->TestNotNull(TEXT("Saved image opens"), Saved.GetDataset()))
 	{
 		GDALDatasetH Dataset = Saved.GetDataset();
@@ -30,9 +36,12 @@ bool FWaitForImageryDownload::Update()
 		Test->TestEqual(TEXT("No height scaling of color"), Pixel, uint8(100));
 	}
 	Saved.Close();
-	IFileManager::Get().Delete(*Actor->SavedFilePath);
-	IFileManager::Get().Delete(*(Actor->SavedFilePath + TEXT(".aux.xml")));
+	IFileManager::Get().Delete(*Actor->ImagerySavedFilePath);
+	IFileManager::Get().Delete(*(Actor->ImagerySavedFilePath + TEXT(".aux.xml")));
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/PipelineImage.png")));
+	Test->TestTrue(TEXT("Landscape is created before imagery completes"), Actor->SpawnedLandscape.IsValid());
+	if (Actor->SpawnedLandscape.IsValid()) Actor->GetWorld()->DestroyActor(Actor->SpawnedLandscape.Get());
+	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")));
 	Actor->GetWorld()->DestroyActor(Actor);
 	return true;
 }
@@ -58,18 +67,47 @@ bool FImageryDownloaderTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Fixture PNG"), PNG.GetDataset())) return false;
 	PNG.Close();
 	UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();
-	AImageryDownloader* Actor = World->SpawnActor<AImageryDownloader>();
-	Actor->CoordinateReferenceSystem = TEXT("EPSG:3857");
-	Actor->ZoomLevel = 2;
-	constexpr double Span = 10018754.171394622;
-	Actor->Minimum = FVector2D{-0.75 * Span, 0.25 * Span};
-	Actor->Maximum = FVector2D{-0.25 * Span, 0.75 * Span};
-	Actor->TileUrlTemplate = BaseUrl + TEXT("/imagery");
-	Actor->OutputFilePath = TEXT("TerrainTests/ImageryActorOutput.png");
-	Actor->DownloadImage();
+	ALandscapeGenerator* Actor = World->SpawnActor<ALandscapeGenerator>();
+	Actor->GenerateLandscape();
+	TestFalse(TEXT("Missing preset does not queue work"), Actor->bIsRunning);
+    // A standalone LERC tile lets the generator complete its required heightmap stage.
+    const FString MemoryDir = TEXT("/vsimem/GeneratorHeight_") + FGuid::NewGuid().ToString();
+    VSIMkdir(TCHAR_TO_UTF8(*MemoryDir), 0755);
+    ON_SCOPE_EXIT { VSIRmdirRecursive(TCHAR_TO_UTF8(*MemoryDir)); };
+    FRasterDataset Elevation{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 4, 4, 1, GDT_Float32, nullptr))};
+    float Values[16]{};
+    for (int32 Index = 0; Index < 16; ++Index) Values[Index] = -100 + Index * 20;
+    if (GDALRasterIO(GDALGetRasterBand(Elevation.GetDataset(), 1), GF_Write, 0, 0, 4, 4, Values, 4, 4, GDT_Float32, 0, 0) != CE_None) return false;
+    const FTCHARToUTF8 DataOption{*(TEXT("DATANAME=") + MemoryDir / TEXT("tile.lrc"))};
+    char* Options[]{const_cast<char*>("COMPRESS=LERC"), const_cast<char*>("BLOCKSIZE=4"), const_cast<char*>(DataOption.Get()), nullptr};
+    FRasterDataset Encoded{static_cast<GDALDataset*>(GDALCreateCopy(GDALGetDriverByName("MRF"), TCHAR_TO_UTF8(*(MemoryDir / TEXT("tile.mrf"))), Elevation.GetDataset(), FALSE, Options, nullptr, nullptr))};
+    if (!TestNotNull(TEXT("Encode height fixture"), Encoded.GetDataset())) return false;
+    Encoded.Close();
+    vsi_l_offset Length{};
+    const uint8* Buffer = VSIGetMemFileBuffer(TCHAR_TO_UTF8(*(MemoryDir / TEXT("tile.lrc"))), &Length, FALSE);
+    if (!Buffer || Length == 0 || Length > MAX_int32) return false;
+    TArray<uint8> Bytes{};
+    Bytes.Append(Buffer, static_cast<int32>(Length));
+    if (!FFileHelper::SaveArrayToFile(Bytes, *(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")))) return false;
+    Actor->Preset = NewObject<UImagePipelinePreset>(Actor);
+    Actor->Preset->bSavePNGToFile = false;
+    Actor->Preset->bDownloadImagery = true;
+    Actor->Preset->CoordinateReferenceSystem = TEXT("EPSG:3857");
+    Actor->Preset->ZoomLevel = Actor->Preset->ImageryZoomLevel = 14;
+    constexpr double Span = 40075016.685578488 / 16384;
+    constexpr double WorldHalf = 20037508.342789244;
+    const double West = -WorldHalf + 10000 * Span;
+    const double North = WorldHalf - 4000 * Span;
+    Actor->Preset->Minimum = FVector2D{West + 0.25 * Span, North - 0.75 * Span};
+    Actor->Preset->Maximum = FVector2D{West + 0.75 * Span, North - 0.25 * Span};
+    Actor->Preset->TileUrlTemplate = BaseUrl + TEXT("/generator-height");
+    Actor->Preset->ImageryTileUrlTemplate = BaseUrl + TEXT("/imagery");
+    Actor->Preset->ImageryOutputFilePath = TEXT("TerrainTests/ImageryActorOutput.png");
+	Actor->GenerateLandscape();
 	TestTrue(TEXT("Download returns immediately"), Actor->bIsRunning);
-	Actor->TileUrlTemplate = TEXT("invalid://edited"); // Settings are captured before work starts.
-	Actor->DownloadImage(); // Repeated clicks must not queue another job.
+	Actor->Preset->ImageryTileUrlTemplate = TEXT("invalid://edited");
+    Actor->Preset->TileUrlTemplate = TEXT("invalid://edited-height"); // Settings are captured before work starts.
+	Actor->GenerateLandscape(); // Repeated clicks must not queue another job.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForImageryDownload(Actor, this));
 	return true;
 }
