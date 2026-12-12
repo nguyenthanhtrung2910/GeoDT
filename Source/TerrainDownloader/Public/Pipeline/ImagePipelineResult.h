@@ -57,3 +57,18 @@ private:
 	TOptional<TValue> Output;
 	TOptional<FImagePipelineError> Error;
 };
+
+// Completion for blocks that modify caller-owned data instead of producing an output.
+template <>
+class TImagePipelineResult<void>
+{
+public:
+    static TImagePipelineResult Success() { TImagePipelineResult Result{}; Result.Status = EImagePipelineResultStatus::Success; return Result; }
+    static TImagePipelineResult Failure(FImagePipelineError InError) { TImagePipelineResult Result{}; Result.Status = EImagePipelineResultStatus::Failure; Result.Error.Emplace(MoveTemp(InError)); return Result; }
+    static TImagePipelineResult Cancelled() { return TImagePipelineResult{}; }
+    EImagePipelineResultStatus GetStatus() const { return Status; }
+    const FImagePipelineError& GetError() const { check(Status == EImagePipelineResultStatus::Failure); return Error.GetValue(); }
+private:
+    EImagePipelineResultStatus Status = EImagePipelineResultStatus::Cancelled;
+    TOptional<FImagePipelineError> Error;
+};

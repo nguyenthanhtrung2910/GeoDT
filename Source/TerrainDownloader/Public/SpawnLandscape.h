@@ -10,7 +10,9 @@ struct FSpawnLandscapeResult
 {
 	TWeakObjectPtr<ALandscape> Landscape{};
 	FIntPoint Resolution = FIntPoint::ZeroValue;
-	FHeightEncoding Encoding;
+	// Original elevation range in meters, before UInt16 encoding.
+	double MinElevationMeters = 0.0;
+	double MaxElevationMeters = 0.0;
 };
 
 // Editor/game-thread stage: import UInt16 samples and scale from source CRS units and elevation range.

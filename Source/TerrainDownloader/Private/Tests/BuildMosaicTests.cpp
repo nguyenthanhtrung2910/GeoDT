@@ -1,5 +1,6 @@
 #include "Blocks/BuildMosaic.h"
 
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 THIRD_PARTY_INCLUDES_START
@@ -17,60 +18,70 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	CRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	auto MakeTile = [this, &CRS](double MinX, double Value)
 	{
-		FRasterDataset Tile;
-		Tile = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 3, 1, GDT_Float32, nullptr))};
-		if (!const_cast<GDALDataset*>(Tile.GetDataset())) { AddError(TEXT("Cannot create fixture raster")); return Tile; }
+		FTile Tile{};
+		Tile.Raster = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 3, 1, GDT_Float32, nullptr))};
+		if (!Tile.Raster.GetDataset()) { AddError(TEXT("Cannot create fixture raster")); return Tile; }
 		double Transform[6] = {MinX - 0.5, 1, 0, 2.5, 0, -1};
-		TestTrue(TEXT("Fixture geotransform"), GDALSetGeoTransform(const_cast<GDALDataset*>(Tile.GetDataset()), Transform) == CE_None);
-		TestTrue(TEXT("Fixture CRS"), GDALSetSpatialRef(const_cast<GDALDataset*>(Tile.GetDataset()), &CRS) == CE_None);
-		TestTrue(TEXT("Fixture point samples"), Tile.SetPointSamples());
-		TestTrue(TEXT("Fixture samples"), GDALFillRaster(GDALGetRasterBand(const_cast<GDALDataset*>(Tile.GetDataset()), 1), Value, 0) == CE_None);
+		TestTrue(TEXT("Fixture geotransform"), GDALSetGeoTransform(Tile.Raster.GetDataset(), Transform) == CE_None);
+		TestTrue(TEXT("Fixture CRS"), GDALSetSpatialRef(Tile.Raster.GetDataset(), &CRS) == CE_None);
+		TestTrue(TEXT("Fixture point samples"), Tile.Raster.SetPointSamples());
+		TestTrue(TEXT("Fixture samples"), GDALFillRaster(GDALGetRasterBand(Tile.Raster.GetDataset(), 1), Value, 0) == CE_None);
 		return Tile;
 	};
-	TArray<FRasterDataset> Tiles;
+	TArray<FTile> Tiles;
 	Tiles.Add(MakeTile(0, 10));
 	Tiles.Add(MakeTile(2, 20));
 	Tiles.Add(MakeTile(6, 30)); // One missing sample column at X=5.
-	auto* FirstSource = const_cast<GDALDataset*>(Tiles[0].GetDataset());
+	auto* FirstSource = Tiles[0].Raster.GetDataset();
 	auto Result = FBuildMosaic().Execute(Tiles, {});
 	if (!TestTrue(TEXT("Mosaic succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-	TestTrue(TEXT("Successful mosaic transfers tiles to its owner"), Tiles.IsEmpty());
+	TestTrue(TEXT("Successful mosaic leaves source ownership with caller"), Tiles[0].Raster.GetDataset() == FirstSource);
 	auto Mosaic = Result.TakeOutput();
 	TestEqual(TEXT("Point metadata preserved"), FString(UTF8_TO_TCHAR(GDALGetMetadataItem(
-		const_cast<GDALDataset*>(Mosaic.GetDataset()), "AREA_OR_POINT", nullptr))), FString(TEXT("Point")));
-	TestEqual(TEXT("Sources retained"), Mosaic.SourceTiles.Num(), 3);
-	TestTrue(TEXT("Same dataset retained without copying pixels"), const_cast<GDALDataset*>(Mosaic.SourceTiles[0].GetDataset()) == FirstSource);
-	TestEqual(TEXT("Virtual mosaic driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(const_cast<GDALDataset*>(Mosaic.GetDataset()))))), FString(TEXT("VRT")));
-	TestEqual(TEXT("Shared edge sample counted once"), GDALGetRasterXSize(const_cast<GDALDataset*>(Mosaic.GetDataset())), 9);
-	TestEqual(TEXT("Sample rows preserved"), GDALGetRasterYSize(const_cast<GDALDataset*>(Mosaic.GetDataset())), 3);
+		Mosaic.GetDataset(), "AREA_OR_POINT", nullptr))), FString(TEXT("Point")));
+	TestEqual(TEXT("Sources retained"), Tiles.Num(), 3);
+	TestTrue(TEXT("Same dataset retained without copying pixels"), Tiles[0].Raster.GetDataset() == FirstSource);
+	TestEqual(TEXT("Virtual mosaic driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(Mosaic.GetDataset())))), FString(TEXT("VRT")));
+	TestEqual(TEXT("Shared edge sample counted once"), GDALGetRasterXSize(Mosaic.GetDataset()), 9);
+	TestEqual(TEXT("Sample rows preserved"), GDALGetRasterYSize(Mosaic.GetDataset()), 3);
 	TestEqual(TEXT("Mosaic outer pixel extent"), Mosaic.GetBounds().TakeOutput().MaxX, 8.5);
 	float Samples[9];
-	if (!TestTrue(TEXT("Read virtual mosaic"), GDALRasterIO(GDALGetRasterBand(const_cast<GDALDataset*>(Mosaic.GetDataset()), 1), GF_Read,
+	if (!TestTrue(TEXT("Read virtual mosaic"), GDALRasterIO(GDALGetRasterBand(Mosaic.GetDataset(), 1), GF_Read,
 		0, 1, 9, 1, Samples, 9, 1, GDT_Float32, 0, 0) == CE_None)) return false;
 	TestEqual(TEXT("First tile samples"), Samples[1], 10.0f);
 	TestEqual(TEXT("Shared edge uses last input"), Samples[2], 20.0f);
 	TestEqual(TEXT("Second tile samples"), Samples[4], 20.0f);
 	TestTrue(TEXT("Uncovered area is nodata"), FMath::IsNaN(Samples[5]));
 	TestEqual(TEXT("Third tile samples"), Samples[8], 30.0f);
+    TestFalse(TEXT("Close borrowed mosaic"), Mosaic.Close().IsSet());
+    TestTrue(TEXT("Closing mosaic leaves source alive"), Tiles[0].Raster.GetDataset() == FirstSource);
+    float SourcePixel{};
+    TestTrue(TEXT("Source remains readable after mosaic closes"), GDALRasterIO(GDALGetRasterBand(FirstSource, 1), GF_Read,
+        0, 0, 1, 1, &SourcePixel, 1, 1, GDT_Float32, 0, 0) == CE_None);
+    TestEqual(TEXT("Original source data retained"), SourcePixel, 10.0f);
 
-	TArray<FRasterDataset> Images{};
+
+	TArray<FTile> Images{};
 	for (int32 Index = 0; Index < 2; ++Index)
 	{
-		FRasterDataset Image{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 2, 2, 3, GDT_Byte, nullptr))};
-		if (!TestNotNull(TEXT("RGB fixture"), Image.GetDataset())) return false;
+		FTile Image{.Raster = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 2, 2, 3, GDT_Byte, nullptr))}};
+		if (!TestNotNull(TEXT("RGB fixture"), Image.Raster.GetDataset())) return false;
 		const double MinX = Index * 4;
-		if (!TestFalse(TEXT("Image georeference"), Image.AddGeoreference({
-			.CoordinateReferenceSystem = TEXT("EPSG:3857"), .MinX = MinX, .MinY = 0, .MaxX = MinX + 2, .MaxY = 2
-		}, ETilePixelLayout::ImagePixels).IsSet())) return false;
+        GDALDatasetH Dataset = Image.Raster.GetDataset();
+        const double Transform[6]{MinX, 1, 0, 2, 0, -1};
+        if (!TestTrue(TEXT("Image fixture georeference"), GDALSetSpatialRef(Dataset, &CRS) == CE_None
+            && GDALSetGeoTransform(Dataset, Transform) == CE_None
+            && GDALSetMetadataItem(Dataset, "AREA_OR_POINT", "Area", nullptr) == CE_None)) return false;
+
 		for (int32 Band = 1; Band <= 3; ++Band)
 			if (!TestTrue(TEXT("RGB values"), GDALFillRaster(GDALGetRasterBand(
-				const_cast<GDALDataset*>(Image.GetDataset()), Band), Index * Band * 50, 0) == CE_None)) return false;
+				Image.Raster.GetDataset(), Band), Index * Band * 50, 0) == CE_None)) return false;
 		Images.Add(MoveTemp(Image));
 	}
 	auto ImageryResult = FBuildMosaic{{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource}}.Execute(Images, {});
 	if (!TestTrue(TEXT("Imagery mosaic succeeds"), ImageryResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto Imagery = ImageryResult.TakeOutput();
-	GDALDatasetH ImageDataset = const_cast<GDALDataset*>(Imagery.GetDataset());
+	GDALDatasetH ImageDataset = Imagery.GetDataset();
 	TestEqual(TEXT("Area metadata preserved"), FString(UTF8_TO_TCHAR(GDALGetMetadataItem(ImageDataset, "AREA_OR_POINT", nullptr))), FString(TEXT("Area")));
 	TestEqual(TEXT("RGB bands preserved"), GDALGetRasterCount(ImageDataset), 3);
 	TestEqual(TEXT("Image pixel extent"), GDALGetRasterXSize(ImageDataset), 6);
@@ -90,16 +101,16 @@ bool FBuildMosaicTest::RunTest(const FString&)
 		TestEqual(TEXT("Black pixel remains valid"), Mask, uint8(255));
 	}
 
-	TArray<FRasterDataset> WithNoData{};
+	TArray<FTile> WithNoData{};
 	WithNoData.Add(MakeTile(0, 10));
 	WithNoData.Add(MakeTile(6, 30));
-	for (const FRasterDataset& Tile : WithNoData)
+	for (FTile& Tile : WithNoData)
 		TestTrue(TEXT("Fixture source NoData"), GDALSetRasterNoDataValue(GDALGetRasterBand(
-			const_cast<GDALDataset*>(Tile.GetDataset()), 1), -9999) == CE_None);
+			Tile.Raster.GetDataset(), 1), -9999) == CE_None);
 	auto Preserved = FBuildMosaic{{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource}}.Execute(WithNoData, {});
 	if (!TestTrue(TEXT("Source NoData mosaic succeeds"), Preserved.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto PreservedMosaic = Preserved.TakeOutput();
-	GDALRasterBandH PreservedBand = GDALGetRasterBand(const_cast<GDALDataset*>(PreservedMosaic.GetDataset()), 1);
+	GDALRasterBandH PreservedBand = GDALGetRasterBand(PreservedMosaic.GetDataset(), 1);
 	int HasNoData{};
 	TestEqual(TEXT("Source NoData value retained"), GDALGetRasterNoDataValue(PreservedBand, &HasNoData), -9999.0);
 	TestTrue(TEXT("Source NoData is defined"), HasNoData != 0);
@@ -107,24 +118,26 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	TestTrue(TEXT("Read preserved NoData gap"), GDALRasterIO(PreservedBand, GF_Read, 4, 1, 1, 1, &Gap, 1, 1, GDT_Float32, 0, 0) == CE_None);
 	TestEqual(TEXT("Gap uses source NoData"), Gap, -9999.0f);
 
-	TArray<FRasterDataset> MixedLayouts{};
+	TArray<FTile> MixedLayouts{};
 	MixedLayouts.Add(MakeTile(0, 10));
 	MixedLayouts.Add(MakeTile(2, 20));
-	GDALSetMetadataItem(const_cast<GDALDataset*>(MixedLayouts[1].GetDataset()), "AREA_OR_POINT", "Area", nullptr);
+	GDALSetMetadataItem(MixedLayouts[1].Raster.GetDataset(), "AREA_OR_POINT", "Area", nullptr);
 	auto MixedResult = FBuildMosaic{}.Execute(MixedLayouts, {});
 	TestTrue(TEXT("Mixed pixel layouts rejected"), MixedResult.GetStatus() == EImagePipelineResultStatus::Failure);
 	TestEqual(TEXT("Failed mosaic preserves caller ownership"), MixedLayouts.Num(), 2);
-	TestNotNull(TEXT("Failed mosaic preserves source dataset"), MixedLayouts[0].GetDataset());
+	TestNotNull(TEXT("Failed mosaic preserves source dataset"), MixedLayouts[0].Raster.GetDataset());
 
-	TArray<FRasterDataset> ByteTiles{};
-	ByteTiles.Add(FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 2, 2, 1, GDT_Byte, nullptr))});
-	if (!TestFalse(TEXT("Byte fixture georeference"), ByteTiles[0].AddGeoreference({
-		.CoordinateReferenceSystem = TEXT("EPSG:3857"), .MinX = 0, .MinY = 0, .MaxX = 2, .MaxY = 2
-	}, ETilePixelLayout::ImagePixels).IsSet())) return false;
+	TArray<FTile> ByteTiles{};
+	ByteTiles.Add(FTile{.Raster = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 2, 2, 1, GDT_Byte, nullptr))}});
+    GDALDatasetH ByteDataset = ByteTiles[0].Raster.GetDataset();
+    const double ByteTransform[6]{0, 1, 0, 2, 0, -1};
+    if (!TestTrue(TEXT("Byte fixture georeference"), GDALSetSpatialRef(ByteDataset, &CRS) == CE_None
+        && GDALSetGeoTransform(ByteDataset, ByteTransform) == CE_None)) return false;
+
 	TestTrue(TEXT("NaN policy rejected for Byte imagery"), FBuildMosaic{}.Execute(ByteTiles, {}).GetStatus() == EImagePipelineResultStatus::Failure);
-	TArray<FRasterDataset> EmptyTiles{};
+	TArray<FTile> EmptyTiles{};
 	TestTrue(TEXT("Empty input rejected"), FBuildMosaic().Execute(EmptyTiles, {}).GetStatus() == EImagePipelineResultStatus::Failure);
-	TArray<FRasterDataset> Unopened;
+	TArray<FTile> Unopened;
 	Unopened.Emplace();
 	TestTrue(TEXT("Unopened input rejected"), FBuildMosaic().Execute(Unopened, {}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;

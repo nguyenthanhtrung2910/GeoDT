@@ -4,21 +4,30 @@
 
 struct FTileParams
 {
-	// URL template: {z} = level, {x} = column, {y} = row. No path is appended.
-	FString ServiceUrl;
 	int32 Level = 0;
 	FGeoBounds Bounds;
 };
 
 struct FDownloadParams
 {
+	// URL template: {z} = level, {x} = column, {y} = row. No path is appended.
+	FString ServiceUrl;
+
 	int32 MaxConcurrentRequests = 4;
 	int32 MaxRetries = 3;
 	double TimeoutSeconds = 30.0;
 	int64 MaxResidentBytes = 256LL * 1024 * 1024;
 };
 
-struct FOpenTilesParams
+enum class ETilePixelLayout : uint8
+{
+	// First and last sample centers lie on the tile boundaries.
+	SharedEdgeSamples,
+	// Tile boundaries are the outer edges of the image pixels.
+	ImagePixels
+};
+
+struct FGeoreferenceParams
 {
 	ETilePixelLayout PixelLayout = ETilePixelLayout::SharedEdgeSamples;
 };

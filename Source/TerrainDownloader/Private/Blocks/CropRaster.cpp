@@ -16,7 +16,7 @@ TImagePipelineResult<FCropRaster::FOutput> FCropRaster::Execute(const FInput& In
 {
 	using FResult = TImagePipelineResult<FOutput>;
 	// GDALTranslate and inspection APIs only read this source handle.
-	GDALDatasetH Source = const_cast<GDALDataset*>(Input.GetDataset());
+	const GDALDatasetH Source = const_cast<GDALDataset*>(Input.GetDataset());
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!Source || !GDALGetSpatialRef(Source))
 		return FResult::Failure({

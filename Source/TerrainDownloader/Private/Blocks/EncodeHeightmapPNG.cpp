@@ -57,7 +57,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 		});
 	const GDALRasterBandH SourceBand = GDALGetRasterBand(Source, 1);
 	const GDALRasterBandH MaskBand = GDALGetMaskBand(SourceBand);
-	const GDALRasterBandH PreparedBand = GDALGetRasterBand(const_cast<GDALDataset*>(Prepared.GetDataset()), 1);
+	const GDALRasterBandH PreparedBand = GDALGetRasterBand(Prepared.GetDataset(), 1);
 	constexpr double NoData = std::numeric_limits<double>::quiet_NaN();
 	GDALSetRasterNoDataValue(PreparedBand, NoData);
 	TArray<double> Values;
@@ -72,7 +72,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 			&& MaskBand && GDALRasterIO(MaskBand, GF_Read, 0, Row, Width, 1, Mask.GetData(), Width, 1, GDT_Byte, 0, 0)
 			== CE_None;
 	};
-	FHeightEncoding Encoding;
+	FOutput Output{};
 	bool HasValidHeight = false;
 	for (int32 Row = 0; Row < Height; ++Row)
 	{
@@ -91,13 +91,13 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 			}
 			if (!HasValidHeight)
 			{
-				Encoding.MinElevationMeters = Encoding.MaxElevationMeters = Value;
+				Output.MinElevationMeters = Output.MaxElevationMeters = Value;
 				HasValidHeight = true;
 			}
 			else
 			{
-				Encoding.MinElevationMeters = FMath::Min(Encoding.MinElevationMeters, Value);
-				Encoding.MaxElevationMeters = FMath::Max(Encoding.MaxElevationMeters, Value);
+				Output.MinElevationMeters = FMath::Min(Output.MinElevationMeters, Value);
+				Output.MaxElevationMeters = FMath::Max(Output.MaxElevationMeters, Value);
 			}
 		}
 		if (GDALRasterIO(PreparedBand, GF_Write, 0, Row, Width, 1, Values.GetData(), Width, 1, GDT_Float64, 0, 0) != CE_None)
@@ -109,7 +109,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 		return FResult::Failure({
 			.Code = TEXT("NoValidElevations"), .Message = TEXT("The cropped raster contains no valid elevations.")
 		});
-	const double Range = Encoding.MaxElevationMeters - Encoding.MinElevationMeters;
+	const double Range = Output.MaxElevationMeters - Output.MinElevationMeters;
 	if (!FMath::IsFinite(Range))
 		return FResult::Failure({
 			.Code = TEXT("InvalidHeightEncoding"),
@@ -121,7 +121,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 	// PNG encodes it as transparency, which is unsuitable for a Landscape heightmap.
 	const TArray<FString> Arguments{
 		TEXT("-of"), TEXT("MEM"), TEXT("-ot"), TEXT("UInt16"),
-		TEXT("-scale"), Number(Encoding.MinElevationMeters), Number(Encoding.MaxElevationMeters),
+		TEXT("-scale"), Number(Output.MinElevationMeters), Number(Output.MaxElevationMeters),
 		TEXT("1"), Range == 0 ? TEXT("1") : TEXT("65535"),
 		TEXT("-a_nodata"), TEXT("none"), TEXT("-mask"), TEXT("none")
 	};
@@ -141,13 +141,12 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 	}, &Cancellation);
 	int UsageError = FALSE;
 	FRasterDataset Encoded{static_cast<GDALDataset*>(GDALTranslate(
-		"", const_cast<GDALDataset*>(Prepared.GetDataset()), Options, &UsageError))};
+		"", Prepared.GetDataset(), Options, &UsageError))};
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!Encoded.GetDataset() || UsageError)
 		return FResult::Failure({.Code = TEXT("PNGEncodingFailed"), .Message = TEXT("Cannot encode UInt16 height samples.")});
-	FOutput Output;
 	Output.HeightData.SetNumUninitialized(static_cast<int32>(PixelCount));
-	if (GDALRasterIO(GDALGetRasterBand(const_cast<GDALDataset*>(Encoded.GetDataset()), 1), GF_Read, 0, 0, Width, Height,
+	if (GDALRasterIO(GDALGetRasterBand(Encoded.GetDataset(), 1), GF_Read, 0, 0, Width, Height,
 		Output.HeightData.GetData(), Width, Height, GDT_UInt16, 0, 0) != CE_None)
 		return FResult::Failure({
 			.Code = TEXT("HeightBufferReadFailed"), .Message = TEXT("Cannot read the encoded height samples.")
@@ -157,7 +156,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 	{
 		const FTCHARToUTF8 Path(*FilePath);
 		FRasterDataset PNG{static_cast<GDALDataset*>(GDALCreateCopy(
-			PNGDriver, Path.Get(), const_cast<GDALDataset*>(Encoded.GetDataset()), TRUE, nullptr,
+			PNGDriver, Path.Get(), Encoded.GetDataset(), TRUE, nullptr,
 			[](double, const char*, void* UserData) -> int
 			{
 				return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
@@ -173,7 +172,6 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 	Output.Bounds = Bounds.TakeOutput();
 	Output.Width = Width;
 	Output.Height = Height;
-	Output.Encoding = Encoding;
 	Context.Progress.Report(1.0, Settings.bSaveToFile
 		                             ? TEXT("Prepared height samples and saved PNG")
 		                             : TEXT("Prepared height samples in memory"));

@@ -13,8 +13,7 @@ template <typename T>
 concept FExposesWritableDataset = requires(T& Owner) { Owner.OwnedDataset; };
 
 static_assert(!FExposesWritableDataset<FRasterDataset>);
-static_assert(!FExposesWritableDataset<FMosaicDataset>);
-static_assert(std::is_same_v<decltype(std::declval<FRasterDataset&>().GetDataset()), const GDALDataset*>);
+static_assert(std::is_same_v<decltype(std::declval<FRasterDataset&>().GetDataset()), GDALDataset*>);
 static_assert(std::is_same_v<decltype(std::declval<const FRasterDataset&>().GetDataset()), const GDALDataset*>);
 
 class FTrackedDataset : public GDALDataset
@@ -65,19 +64,16 @@ bool FDatasetOwnershipTest::RunTest(const FString&)
 		TestNull(TEXT("Released dataset is null"), Owner.GetDataset());
 	}
 	CheckMoves.operator()<FRasterDataset>();
-	CheckMoves.operator()<FMosaicDataset>();
 
-	TArray<int32> Closed;
-	{
-		FRasterDataset Crop{new FTrackedDataset{Closed, 3}};
-		{
-			FMosaicDataset Mosaic;
-			Mosaic.SourceTiles.Emplace(new FTrackedDataset{Closed, 1});
-			Mosaic = FMosaicDataset{new FTrackedDataset{Closed, 2}, MoveTemp(Mosaic.SourceTiles)};
-		}
-		TestTrue(TEXT("Mosaic closes before its sources; crop remains independent"), Closed == TArray<int32>({2, 1}));
-	}
-	TestTrue(TEXT("Independent crop closes separately"), Closed == TArray<int32>({2, 1, 3}));
-	return true;
+    TArray<int32> Closed{};
+    {
+        FRasterDataset Source{new FTrackedDataset{Closed, 1}};
+        {
+            FRasterDataset Mosaic{new FTrackedDataset{Closed, 2}};
+        }
+        TestTrue(TEXT("Caller closes mosaic before sources"), Closed == TArray<int32>{2});
+    }
+    TestTrue(TEXT("Source closes independently afterward"), Closed == TArray<int32>({2, 1}));
+    return true;
 }
 #endif

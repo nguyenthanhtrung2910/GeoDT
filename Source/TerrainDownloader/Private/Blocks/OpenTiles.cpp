@@ -8,35 +8,23 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_vsi.h"
 THIRD_PARTY_INCLUDES_END
 
-FOpenTiles::FOpenTiles(FOpenTilesParams InParams) : Params(MoveTemp(InParams)) {}
-
-TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput& Input, const FBlockContext& Context) const
 {
     using FResult = TImagePipelineResult<FOutput>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-    FOutput Output;
-    Output.Reserve(Input.Num());
     for (int32 Index = 0; Index < Input.Num(); ++Index)
     {
         if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-        FRasterDataset& Tile = Output.Emplace_GetRef();
-        FGeoBounds Bounds;
-        double Span{};
-        if (auto Error = FillBounds(Bounds, Input[Index].Id, Span); Error.IsSet()) 
-            return FResult::Failure(Error.GetValue());
-        auto DatasetError = FillDataset(Tile, Input[Index], Context);
-        if (Context.Cancellation.IsCancellationRequested()) 
-            return FResult::Cancelled();
-        if (DatasetError.IsSet()) 
-            return FResult::Failure(DatasetError.GetValue());
-        if (auto Error = Tile.AddGeoreference(Bounds, FVector2D{Span, Span}, Params.PixelLayout); Error.IsSet()) 
-            return FResult::Failure(Error.GetValue());
-        Context.Progress.Report(static_cast<double>(Index + 1) / Input.Num(), TEXT("Decoded and georeferenced tile"));
+        auto Error = PopulateRasterDataset(Input[Index].Raster, Input[Index], Context);
+        if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+        if (Error.IsSet()) return FResult::Failure(Error.GetValue());
+        Input[Index].DownloadedBytes.Empty(); // The independent MEM dataset now owns the pixels.
+        Context.Progress.Report(static_cast<double>(Index + 1) / Input.Num(), TEXT("Decoded tile"));
     }
-    return FResult::Success(MoveTemp(Output));
+    return FResult::Success();
 }
 
-TOptional<FImagePipelineError> FOpenTiles::FillDataset(FRasterDataset& Tile, const FTileBytes& Bytes, const FBlockContext& Context)
+TOptional<FImagePipelineError> FOpenTiles::PopulateRasterDataset(FRasterDataset& Tile, const FTile& Bytes, const FBlockContext& Context)
 {
     if (Bytes.DownloadedBytes.IsEmpty() || Tile.GetDataset())
         return FImagePipelineError{
@@ -90,26 +78,6 @@ TOptional<FImagePipelineError> FOpenTiles::FillDataset(FRasterDataset& Tile, con
             .Code = TEXT("MemoryRasterFailed"), .Message = TEXT("Cannot copy the decoded tile into a MEM dataset.")
         };
     Tile = MoveTemp(Writable);
-    return {};
-}
-
-TOptional<FImagePipelineError> FOpenTiles::FillBounds(FGeoBounds& Bounds, const FElevationTileId& Id, double& Span)
-{
-    if (Id.Level < 0 || Id.Level > 30 || Id.Column < 0 || Id.Row < 0
-        || Id.Column >= (static_cast<int64>(1) << Id.Level) || Id.Row >= (static_cast<int64>(1) << Id.Level))
-        return FImagePipelineError{
-            .Code = TEXT("InvalidTileId"), .Message = TEXT("Tile ID is outside the standard Slippy grid.")
-        };
-    // Standard Slippy world half-width, in EPSG:3857's coordinate units (meters).
-    constexpr double WorldHalf = 20037508.342789244;
-    Span = (2 * WorldHalf) / static_cast<double>(static_cast<int64>(1) << Id.Level);
-    Bounds = {
-        .CoordinateReferenceSystem = TEXT("EPSG:3857"),
-        .MinX = -WorldHalf + Id.Column * Span,
-        .MinY = WorldHalf - (static_cast<int64>(Id.Row) + 1) * Span,
-        .MaxX = -WorldHalf + (static_cast<int64>(Id.Column) + 1) * Span,
-        .MaxY = WorldHalf - Id.Row * Span
-    };
     return {};
 }
 

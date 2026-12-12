@@ -7,6 +7,7 @@
 #include "Blocks/PlanTiles.h"
 #include "Blocks/DownloadTiles.h"
 #include "Blocks/OpenTiles.h"
+#include "Blocks/GeoreferenceTiles.h"
 #include "Blocks/BuildMosaic.h"
 #include "Blocks/CropRaster.h"
 #include "Blocks/EncodeImagePNG.h"
@@ -38,10 +39,11 @@ void AImageryDownloader::DownloadImage()
 		? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / OutputFilePath)
 		: OutputFilePath;
 	const FDownloadParams DownloadSettings{
+		.ServiceUrl = TileUrlTemplate,
 		.MaxConcurrentRequests = MaxConcurrentRequests, .MaxRetries = MaxRetries,
 		.TimeoutSeconds = TimeoutSeconds, .MaxResidentBytes = static_cast<int64>(MaxDownloadedMiB) * 1024 * 1024
 	};
-	const FTileParams TileSettings{.ServiceUrl = TileUrlTemplate, .Level = ZoomLevel, .Bounds = Bounds};
+	const FTileParams TileSettings{.Level = ZoomLevel, .Bounds = Bounds};
 	const FImagePNGParams PNGSettings{.FilePath = FilePath};
 
 	bIsRunning = true;
@@ -66,7 +68,7 @@ void AImageryDownloader::DownloadImage()
 	{
 		auto Context = [&](const int32 Index)
 		{
-			return FBlockContext{.Cancellation = Cancellation, .Progress = FStageProgressReporter(OnProgress, Index, 6)};
+			return FBlockContext{.Cancellation = Cancellation, .Progress = FStageProgressReporter(OnProgress, Index, 7)};
 		};
 		// These blocks run on this worker. Only the download returns a future to wait for.
 		auto PrepareImage = [&]() -> TImagePipelineResult<FImageryResult>
@@ -78,7 +80,8 @@ void AImageryDownloader::DownloadImage()
 			if (Planned.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested())
 				return FResult::Cancelled();
 
-			auto DownloadFuture = FDownloadTiles(DownloadSettings).Execute(Planned.TakeOutput(), Context(1));
+			auto Tiles = Planned.TakeOutput();
+			auto DownloadFuture = FDownloadTiles(DownloadSettings).Execute(Tiles, Context(1));
 			if (!DownloadFuture.IsValid()) 
 				return FResult::Failure({
 					.Code = TEXT("InvalidFuture"), .Message = TEXT("Download block returned an invalid future.")
@@ -89,29 +92,31 @@ void AImageryDownloader::DownloadImage()
 			if (Downloaded.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
-			auto Opened = FOpenTiles{{.PixelLayout = ETilePixelLayout::ImagePixels}}.Execute(Downloaded.TakeOutput(), Context(2));
+			auto Opened = FOpenTiles{}.Execute(Tiles, Context(2));
 			if (Opened.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return FResult::Failure(Opened.GetError());
 			if (Opened.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
-			auto Tiles = Opened.TakeOutput();
-			auto Mosaicked = FBuildMosaic{{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource}}.Execute(Tiles, Context(3));
+            auto Georeferenced = FGeoreferenceTiles{{.PixelLayout = ETilePixelLayout::ImagePixels}}.Execute(Tiles, Context(3));
+            if (Georeferenced.GetStatus() == EImagePipelineResultStatus::Failure) return FResult::Failure(Georeferenced.GetError());
+            if (Georeferenced.GetStatus() == EImagePipelineResultStatus::Cancelled) return FResult::Cancelled();
+			auto Mosaicked = FBuildMosaic{{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource}}.Execute(Tiles, Context(4));
 			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return FResult::Failure(Mosaicked.GetError());
 			if (Mosaicked.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
 			auto Mosaic = Mosaicked.TakeOutput();
-			auto Cropped = FCropRaster({.Bounds = Bounds}).Execute(Mosaic, Context(4));
-			Mosaic = FMosaicDataset{};
+			auto Cropped = FCropRaster({.Bounds = Bounds}).Execute(Mosaic, Context(5));
+			Mosaic = FRasterDataset{};
 			if (Cropped.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return FResult::Failure(Cropped.GetError());
 			if (Cropped.GetStatus() == EImagePipelineResultStatus::Cancelled || Cancellation.IsCancellationRequested()) 
 				return FResult::Cancelled();
 
 			auto Raster = Cropped.TakeOutput();
-			auto Encoded = FEncodeImagePNG{PNGSettings}.Execute(Raster, Context(5));
+			auto Encoded = FEncodeImagePNG{PNGSettings}.Execute(Raster, Context(6));
 			if (Encoded.GetStatus() == EImagePipelineResultStatus::Failure) 
 				return Encoded;
 			if (Cancellation.IsCancellationRequested()) 

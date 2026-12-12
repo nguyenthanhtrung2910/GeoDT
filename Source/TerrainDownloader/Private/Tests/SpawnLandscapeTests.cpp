@@ -35,8 +35,10 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 				Input.HeightData[Index] = static_cast<uint16>(int64(Index) * 65535 / (Input.HeightData.Num() - 1));
 		}
 		const TArray<uint16> ExpectedHeights = Input.HeightData;
-		Input.Encoding = {.MinElevationMeters = -100, .MaxElevationMeters = 3000};
-		const FHeightEncoding ExpectedEncoding = Input.Encoding;
+		Input.MinElevationMeters = -100;
+		Input.MaxElevationMeters = 3000;
+		const double ExpectedMinElevation = Input.MinElevationMeters;
+		const double ExpectedMaxElevation = Input.MaxElevationMeters;
 		const FGeoBounds SourceBounds = Input.Bounds;
 		auto Result = Stage.Execute(Input, {});
 		if (!TestTrue(TEXT("Landscape import succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
@@ -50,7 +52,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		TestTrue(TEXT("Fitted Landscape centered in world X/Y"), FMath::Abs(Center.X) < 0.01 && FMath::Abs(Center.Y) < 0.01);
 		TestTrue(TEXT("Minimum encoded height restores original elevation"), FMath::IsNearlyEqual(
 			Location.Z + LandscapeDataAccess::GetLocalHeight(1) * Scale.Z,
-			ExpectedEncoding.MinElevationMeters * 100.0, 1.e-6));
+			ExpectedMinElevation * 100.0, 1.e-6));
 		const double ExpectedUnitsToCm = bFeet ? 120000.0 / 3937.0 : 100.0;
 		TestTrue(TEXT("Native X sample spacing converted to cm"), FMath::IsNearlyEqual(Scale.X, 2 * ExpectedUnitsToCm, 1.e-6));
 		TestTrue(TEXT("Native Y sample spacing converted to cm"), FMath::IsNearlyEqual(Scale.Y, 3 * ExpectedUnitsToCm, 1.e-6));
@@ -58,9 +60,9 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 			(LandscapeDataAccess::GetLocalHeight(65535) - LandscapeDataAccess::GetLocalHeight(1)) * Scale.Z, 310000.0, 1.e-6));
 		TestTrue(TEXT("Maximum encoded height restores original elevation"), FMath::IsNearlyEqual(
 			Location.Z + LandscapeDataAccess::GetLocalHeight(65535) * Scale.Z,
-			ExpectedEncoding.MaxElevationMeters * 100.0, 1.e-6));
-		const double SeaLevelSample = 1 - ExpectedEncoding.MinElevationMeters * 65534.0
-			/ (ExpectedEncoding.MaxElevationMeters - ExpectedEncoding.MinElevationMeters);
+			ExpectedMaxElevation * 100.0, 1.e-6));
+		const double SeaLevelSample = 1 - ExpectedMinElevation * 65534.0
+			/ (ExpectedMaxElevation - ExpectedMinElevation);
 		TestTrue(TEXT("Original zero elevation maps to world Z=0"), FMath::IsNearlyZero(
 			Location.Z + (SeaLevelSample - 32768.0) / 128.0 * Scale.Z, 1.e-6));
 		TestTrue(TEXT("Terrain components created"), Landscape->LandscapeComponents.Num() > 0);
@@ -72,8 +74,8 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		const FIntPoint Components = Landscape->ComputeComponentCounts();
 		TestEqual(TEXT("Fitted width matches component layout"), Output.Resolution.X, Components.X * Landscape->ComponentSizeQuads + 1);
 		TestEqual(TEXT("Fitted height matches component layout"), Output.Resolution.Y, Components.Y * Landscape->ComponentSizeQuads + 1);
-		TestEqual(TEXT("Minimum elevation retained"), Output.Encoding.MinElevationMeters, ExpectedEncoding.MinElevationMeters);
-		TestEqual(TEXT("Maximum elevation retained"), Output.Encoding.MaxElevationMeters, ExpectedEncoding.MaxElevationMeters);
+		TestEqual(TEXT("Minimum elevation retained"), Output.MinElevationMeters, ExpectedMinElevation);
+		TestEqual(TEXT("Maximum elevation retained"), Output.MaxElevationMeters, ExpectedMaxElevation);
 		TArray<uint16> Readback;
 		Readback.SetNumZeroed(Output.Resolution.X * Output.Resolution.Y);
 		{
@@ -108,7 +110,8 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		TrimInput.Width = Size.X;
 		TrimInput.Height = Size.Y;
 		TrimInput.Bounds = SourceBounds;
-		TrimInput.Encoding = ExpectedEncoding;
+		TrimInput.MinElevationMeters = ExpectedMinElevation;
+		TrimInput.MaxElevationMeters = ExpectedMaxElevation;
 		TrimInput.HeightData = ExpectedHeights;
 		auto TrimResult = FSpawnLandscape(World, true, true).Execute(TrimInput, {});
 		if (TestTrue(TEXT("Optional padding trim succeeds"), TrimResult.GetStatus() == EImagePipelineResultStatus::Success))

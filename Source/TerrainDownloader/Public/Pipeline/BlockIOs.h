@@ -39,6 +39,8 @@ struct FGeoBounds
 	TERRAINDOWNLOADER_API TOptional<FImagePipelineError> ConvertToCRS(const FString& TargetCRS);
 };
 
+class GDALDataset;
+
 struct FElevationTileId
 {
 	int32 Level = 0;
@@ -46,31 +48,8 @@ struct FElevationTileId
 	int32 Row = 0;
 };
 
-class GDALDataset;
-
-// Planning carries only the request identity and download URL.
-struct FTileDescriptor
-{
-	FElevationTileId Id;
-	FString Url;
-};
-
-// Decoding needs the bytes and tile identity, but no longer needs the URL.
-struct FTileBytes
-{
-	FElevationTileId Id;
-	TArray<uint8> DownloadedBytes;
-};
-
-enum class ETilePixelLayout : uint8
-{
-	// First and last sample centers lie on the tile boundaries.
-	SharedEdgeSamples,
-	// Tile boundaries are the outer edges of the image pixels.
-	ImagePixels
-};
-
 // Move-only owner shared by decoded tiles, mosaics and cropped rasters.
+
 struct TERRAINDOWNLOADER_API FRasterDataset
 {
 	FRasterDataset() = default;
@@ -82,20 +61,17 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
 	
+	// Getter
 	const GDALDataset* GetDataset() const { return OwnedDataset; }
-	// Axis-aligned extent of all four outer pixel corners, in the dataset CRS.
 	TImagePipelineResult<FGeoBounds> GetBounds() const;
-	
-	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
-	TOptional<FImagePipelineError> Close();
-	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds,
-		ETilePixelLayout PixelLayout = ETilePixelLayout::SharedEdgeSamples) const;
-	// Explicit span avoids subtracting rounded map coordinates to recover pixel size.
-	TOptional<FImagePipelineError> AddGeoreference(const FGeoBounds& Bounds, const FVector2D& Span,
-		ETilePixelLayout PixelLayout) const;
-	bool SetPointSamples();
 	// Preserve Point/Area metadata, including its absence, from another raster.
-	bool CopyAreaOrPoint(const FRasterDataset& Source);
+	bool CopyAreaOrPoint(const FRasterDataset& Source) const;
+	
+	// Setter
+	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
+	GDALDataset* GetDataset() { return OwnedDataset; }
+	TOptional<FImagePipelineError> Close();
+	bool SetPointSamples();
 
 protected:
 	void CloseDataset();
@@ -104,33 +80,20 @@ private:
 	GDALDataset* OwnedDataset = nullptr;
 };
 
-struct TERRAINDOWNLOADER_API FMosaicDataset : FRasterDataset
+// The same caller-owned tile travels through planning, downloading and opening.
+struct FTile
 {
-	FMosaicDataset() = default;
-	explicit FMosaicDataset(GDALDataset* Dataset, TArray<FRasterDataset> InSourceTiles = {});
-	virtual ~FMosaicDataset() override;
-	FMosaicDataset(const FMosaicDataset&) = delete;
-	FMosaicDataset& operator=(const FMosaicDataset&) = delete;
-	FMosaicDataset(FMosaicDataset&& Other) noexcept = default;
-	FMosaicDataset& operator=(FMosaicDataset&& Other) noexcept;
-	
-	// Retain the source datasets referenced by the VRT.
-	TArray<FRasterDataset> SourceTiles;
-};
-
-struct FHeightEncoding
-{
-	// Valid elevation range calculated from the crop; PNG zero is reserved for missing data.
-	double MinElevationMeters = 0.0;
-	double MaxElevationMeters = 0.0;
+    FElevationTileId Id;
+    TArray<uint8> DownloadedBytes;
+    FRasterDataset Raster;
 };
 
 struct FImageryResult
 {
 	// Outer pixel edges, in the source dataset's CRS and units.
+	FString FilePath;
 	FGeoBounds Bounds;
 	FIntPoint Resolution{};
-	FString FilePath;
 };
 
 struct FHeightMapResult
@@ -142,5 +105,7 @@ struct FHeightMapResult
 	FGeoBounds Bounds;
 	int32 Width = 0;
 	int32 Height = 0;
-	FHeightEncoding Encoding;
+	// Original elevation range in meters, before UInt16 encoding.
+	double MinElevationMeters = 0.0;
+	double MaxElevationMeters = 0.0;
 };

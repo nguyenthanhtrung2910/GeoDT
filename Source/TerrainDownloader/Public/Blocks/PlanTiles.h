@@ -16,16 +16,14 @@ struct FTileRange
 class TERRAINDOWNLOADER_API FPlanTiles
 {
 public:
-	using FOutput = TArray<FTileDescriptor>;
-
+	using FOutput = TArray<FTile>;
 	explicit FPlanTiles(FTileParams Params);
-	
 	// EPSG:3857 bounds; zoom determines a 2^Zoom by 2^Zoom grid, independent of pixel size.
 	// Clips to the Web Mercator world square. Zoom 0..30 fits our int32 tile IDs.
-	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
-
 	TImagePipelineResult<FOutput> Execute(const FBlockContext& Context) const;
-
+	
 private:
+	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
+	
 	FTileParams Params;
 };

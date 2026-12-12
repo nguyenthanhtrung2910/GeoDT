@@ -7,11 +7,9 @@
 class TERRAINDOWNLOADER_API FCropRaster
 {
 public:
-	using FInput = FMosaicDataset;
+	using FInput = FRasterDataset;
 	using FOutput = FRasterDataset;
-
 	explicit FCropRaster(FCropParams Settings);
-
 	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
 
 private:

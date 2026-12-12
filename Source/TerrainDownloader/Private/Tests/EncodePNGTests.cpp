@@ -19,15 +19,15 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 {
 	FRasterDataset Crop;
 	Crop = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 1, 1, GDT_Float64, nullptr))};
-	if (!TestNotNull(TEXT("Fixture dataset"), const_cast<GDALDataset*>(Crop.GetDataset()))) return false;
+	if (!TestNotNull(TEXT("Fixture dataset"), Crop.GetDataset())) return false;
 	OGRSpatialReference CRS;
 	CRS.importFromEPSG(4326);
 	CRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	double Transform[6] = {1, 0.25, 0, 4, 0, -2};
-	GDALSetSpatialRef(const_cast<GDALDataset*>(Crop.GetDataset()), &CRS);
-	GDALSetGeoTransform(const_cast<GDALDataset*>(Crop.GetDataset()), Transform);
+	GDALSetSpatialRef(Crop.GetDataset(), &CRS);
+	GDALSetGeoTransform(Crop.GetDataset(), Transform);
 	double Values[] = {-200, -100, 0, 100, 200, -9999, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()};
-	GDALRasterBandH Band = GDALGetRasterBand(const_cast<GDALDataset*>(Crop.GetDataset()), 1);
+	GDALRasterBandH Band = GDALGetRasterBand(Crop.GetDataset(), 1);
 	GDALSetRasterNoDataValue(Band, -9999);
 	if (!TestTrue(TEXT("Write heights"), GDALRasterIO(Band, GF_Write, 0, 0, 8, 1, Values, 8, 1, GDT_Float64, 0, 0) == CE_None)) return false;
 	const FString FilePath = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir()
@@ -43,8 +43,8 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	OutputCRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	TestTrue(TEXT("Bounds CRS derived from dataset"), OutputCRS.IsSame(&CRS) != 0);
 	TestEqual(TEXT("Bounds retained"), Output.Bounds.MinX, 1.0);
-	TestEqual(TEXT("Calculated minimum excludes NoData"), Output.Encoding.MinElevationMeters, -200.0);
-	TestEqual(TEXT("Calculated maximum excludes nonfinite pixels"), Output.Encoding.MaxElevationMeters, 200.0);
+	TestEqual(TEXT("Calculated minimum excludes NoData"), Output.MinElevationMeters, -200.0);
+	TestEqual(TEXT("Calculated maximum excludes nonfinite pixels"), Output.MaxElevationMeters, 200.0);
 	TestTrue(TEXT("PNG exists on disk"), FPaths::FileExists(FilePath));
 	const FTCHARToUTF8 Path(*FilePath);
 	GDALDatasetH PNG = GDALOpen(Path.Get(), GA_ReadOnly);
@@ -66,7 +66,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 		auto MemoryOutput = MemoryResult.TakeOutput();
 		TestTrue(TEXT("Memory samples match serialized samples"), MemoryOutput.HeightData == Output.HeightData);
 		TestFalse(TEXT("No file created when saving disabled"), FPaths::FileExists(UnusedPath));
-		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.Encoding.MaxElevationMeters, Output.Encoding.MaxElevationMeters);
+		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.MaxElevationMeters, Output.MaxElevationMeters);
 	}
 	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodeHeightmapPNG({.bSaveToFile = false}).Execute(Crop, {}).GetStatus() == EImagePipelineResultStatus::Success);
 	int HasNoData = FALSE;
@@ -85,21 +85,21 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	}
 	FRasterDataset Constant;
 	Constant = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 1, 1, 1, GDT_Float32, nullptr))};
-	if (!TestNotNull(TEXT("Constant fixture"), const_cast<GDALDataset*>(Constant.GetDataset()))) return false;
+	if (!TestNotNull(TEXT("Constant fixture"), Constant.GetDataset())) return false;
 	double ConstantTransform[6] = {0, 1, 0, 1, 0, -1};
-	GDALSetSpatialRef(const_cast<GDALDataset*>(Constant.GetDataset()), &CRS);
-	GDALSetGeoTransform(const_cast<GDALDataset*>(Constant.GetDataset()), ConstantTransform);
+	GDALSetSpatialRef(Constant.GetDataset(), &CRS);
+	GDALSetGeoTransform(Constant.GetDataset(), ConstantTransform);
 	const FString ConstantPath = FilePath + TEXT(".constant.png");
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*ConstantPath); };
-	GDALRasterBandH ConstantBand = GDALGetRasterBand(const_cast<GDALDataset*>(Constant.GetDataset()), 1);
+	GDALRasterBandH ConstantBand = GDALGetRasterBand(Constant.GetDataset(), 1);
 	TestTrue(TEXT("Fill constant height"), GDALFillRaster(ConstantBand, 42, 0) == CE_None);
 	FEncodeHeightmapPNG ConstantEncoder({.FilePath = ConstantPath});
 	auto ConstantResult = ConstantEncoder.Execute(Constant, {});
 	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		auto ConstantOutput = ConstantResult.TakeOutput();
-		TestEqual(TEXT("Constant minimum"), ConstantOutput.Encoding.MinElevationMeters, 42.0);
-		TestEqual(TEXT("Constant maximum"), ConstantOutput.Encoding.MaxElevationMeters, 42.0);
+		TestEqual(TEXT("Constant minimum"), ConstantOutput.MinElevationMeters, 42.0);
+		TestEqual(TEXT("Constant maximum"), ConstantOutput.MaxElevationMeters, 42.0);
 		TestTrue(TEXT("Constant sample buffer"), ConstantOutput.HeightData == TArray<uint16>({1}));
 		GDALDatasetH ConstantPNG = GDALOpen(TCHAR_TO_UTF8(*ConstantPath), GA_ReadOnly);
 		if (TestNotNull(TEXT("Constant PNG opens"), ConstantPNG))

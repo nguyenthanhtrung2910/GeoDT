@@ -1,5 +1,6 @@
 #include "Blocks/EncodeImagePNG.h"
 
+
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 #include "Misc/Guid.h"
@@ -8,6 +9,7 @@
 #include "HAL/FileManager.h"
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
+#include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FEncodeImagePNGTest, "GeoSim.Terrain.EncodeImagePNG",
@@ -22,10 +24,14 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 	{
 		FRasterDataset Source{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 2, Bands, Type, nullptr))};
 		if (!TestNotNull(TEXT("Fixture dataset"), Source.GetDataset())) return false;
-		if (!TestFalse(TEXT("Fixture bounds"), Source.AddGeoreference({
-			.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = 10, .MinY = 20, .MaxX = 13, .MaxY = 22
-		}, ETilePixelLayout::ImagePixels).IsSet())) return false;
-		GDALDatasetH Dataset = const_cast<GDALDataset*>(Source.GetDataset());
+        GDALDatasetH Dataset = Source.GetDataset();
+        OGRSpatialReference CRS{};
+        CRS.importFromEPSG(4326);
+        CRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+        const double Transform[6]{10, 1, 0, 22, 0, -1};
+        if (!TestTrue(TEXT("Fixture bounds"), GDALSetSpatialRef(Dataset, &CRS) == CE_None
+            && GDALSetGeoTransform(Dataset, Transform) == CE_None)) return false;
+
 		for (int32 Band = 1; Band <= Bands; ++Band)
 		{
 			uint16 Values[6]{0, 1, uint16(Band * 20), 127, 200, uint16(Type == GDT_Byte ? 255 : 60000)};
@@ -42,7 +48,7 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 		TestEqual(TEXT("Bounds preserve outer edges"), Output.Bounds.MaxY, 22.0);
 		FRasterDataset Readback{static_cast<GDALDataset*>(GDALOpen(TCHAR_TO_UTF8(*Output.FilePath), GA_ReadOnly))};
 		if (!TestNotNull(TEXT("Reopen PNG"), Readback.GetDataset())) return false;
-		GDALDatasetH Saved = const_cast<GDALDataset*>(Readback.GetDataset());
+		GDALDatasetH Saved = Readback.GetDataset();
 		TestEqual(TEXT("Preserve band count"), GDALGetRasterCount(Saved), Bands);
 		for (int32 Band = 1; Band <= Bands; ++Band)
 		{

@@ -22,7 +22,8 @@ TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(const FI
 			.Code = TEXT("WrongThread"), .Message = TEXT("Landscape creation must run on the game thread.")
 		});
 	FOutput Output;
-	Output.Encoding = Input.Encoding;
+	Output.MinElevationMeters = Input.MinElevationMeters;
+	Output.MaxElevationMeters = Input.MaxElevationMeters;
 	if (!bEnabled)
 	{
 		return FResult::Success(MoveTemp(Output));
@@ -44,8 +45,8 @@ TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(const FI
 		|| !SourceCRS.IsProjected())
 		return FResult::Failure({.Code = TEXT("InvalidLandscapeCRS"), .Message = TEXT("Landscape scaling requires source bounds in a projected CRS with linear units.")});
 	const double UnitsToCm = SourceCRS.GetLinearUnits() * 100.0;
-	const double HeightRangeMeters = Input.Encoding.MaxElevationMeters - Input.Encoding.MinElevationMeters;
-	if (!FMath::IsFinite(Input.Encoding.MinElevationMeters) || !FMath::IsFinite(Input.Encoding.MaxElevationMeters)
+	const double HeightRangeMeters = Input.MaxElevationMeters - Input.MinElevationMeters;
+	if (!FMath::IsFinite(Input.MinElevationMeters) || !FMath::IsFinite(Input.MaxElevationMeters)
 		|| !FMath::IsFinite(HeightRangeMeters) || HeightRangeMeters <= 0)
 		return FResult::Failure({.Code = TEXT("InvalidHeightEncoding"), .Message = TEXT("Landscape scaling requires a finite, increasing elevation range.")});
 	// Bounds are outer pixel edges. Preserve native sample spacing when fitting the layout.
@@ -114,7 +115,7 @@ TImagePipelineResult<FSpawnLandscape::FOutput> FSpawnLandscape::Execute(const FI
 	Landscape->SetActorLocation(FVector(
 		-static_cast<double>(Width - 1) * Scale.X * 0.5,
 		-static_cast<double>(Height - 1) * Scale.Y * 0.5,
-		(Input.Encoding.MinElevationMeters + Input.Encoding.MaxElevationMeters) * 0.5 * 100.0));
+		(Input.MinElevationMeters + Input.MaxElevationMeters) * 0.5 * 100.0));
 	TMap<FGuid, TArray<uint16>> HeightData;
 	// Import the base heights once. Unreal creates the default edit layer from them.
 	HeightData.Add(FGuid(), MoveTemp(Heights));

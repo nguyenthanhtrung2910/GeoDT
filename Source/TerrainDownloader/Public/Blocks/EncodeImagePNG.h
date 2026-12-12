@@ -9,7 +9,6 @@ class TERRAINDOWNLOADER_API FEncodeImagePNG
 public:
 	using FInput = FRasterDataset;
 	using FOutput = FImageryResult;
-
 	explicit FEncodeImagePNG(FImagePNGParams InSettings);
 	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
 

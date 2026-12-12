@@ -15,11 +15,10 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContex
 {
     using FResult = TImagePipelineResult<FOutput>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-    const FString ServiceUrl = Params.ServiceUrl.TrimStartAndEnd();
-    if (ServiceUrl.IsEmpty() || Params.Level < 0 || Params.Level > 30)
+    if (Params.Level < 0 || Params.Level > 30)
         return FResult::Failure({
             .Code = TEXT("InvalidTileSettings"), 
-            .Message = TEXT("A URL template and zoom 0..30 are required.")
+            .Message = TEXT("Zoom 0..30 is required.")
         });
 
     FGeoBounds Converted{Params.Bounds};
@@ -36,23 +35,18 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContex
             .Message = TEXT("Tile range exceeds the array's capacity; reduce the area or zoom.")
         });
 
-    FOutput TileDescriptors;
-    TileDescriptors.Reserve(static_cast<int32>(Count));
+    FOutput TileIds;
+    TileIds.Reserve(static_cast<int32>(Count));
     for (int32 Row = MinRow; Row <= MaxRow; ++Row)
     {
         for (int32 Column = MinColumn; Column <= MaxColumn; ++Column)
         {
             if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-            auto& [Id, Url] = TileDescriptors.Emplace_GetRef();
-            Id = {.Level = Params.Level, .Column = Column, .Row = Row};
-            Url = ServiceUrl
-                .Replace(TEXT("{z}"), *FString::FromInt(Params.Level), ESearchCase::CaseSensitive)
-                .Replace(TEXT("{x}"), *FString::FromInt(Column), ESearchCase::CaseSensitive)
-                .Replace(TEXT("{y}"), *FString::FromInt(Row), ESearchCase::CaseSensitive);
+            TileIds.Add({.Id = {.Level = Params.Level, .Column = Column, .Row = Row}});
         }
     }
-    Context.Progress.Report(1.0, TEXT("Created tile IDs and URLs"));
-    return FResult::Success(MoveTemp(TileDescriptors));
+    Context.Progress.Report(1.0, TEXT("Created tile IDs"));
+    return FResult::Success(MoveTemp(TileIds));
 }
 
 TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)

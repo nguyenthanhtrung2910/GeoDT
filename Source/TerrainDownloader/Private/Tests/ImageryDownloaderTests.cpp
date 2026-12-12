@@ -23,7 +23,7 @@ bool FWaitForImageryDownload::Update()
 	FRasterDataset Saved{static_cast<GDALDataset*>(GDALOpen(TCHAR_TO_UTF8(*Actor->SavedFilePath), GA_ReadOnly))};
 	if (Test->TestNotNull(TEXT("Saved image opens"), Saved.GetDataset()))
 	{
-		GDALDatasetH Dataset = const_cast<GDALDataset*>(Saved.GetDataset());
+		GDALDatasetH Dataset = Saved.GetDataset();
 		Test->TestEqual(TEXT("RGB preserved"), GDALGetRasterCount(Dataset), 3);
 		uint8 Pixel{};
 		Test->TestTrue(TEXT("Read color"), GDALRasterIO(GDALGetRasterBand(Dataset, 2), GF_Read, 0, 0, 1, 1, &Pixel, 1, 1, GDT_Byte, 0, 0) == CE_None);
@@ -53,8 +53,8 @@ bool FImageryDownloaderTest::RunTest(const FString&)
 	FRasterDataset Seed{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 8, 8, 3, GDT_Byte, nullptr))};
 	if (!TestNotNull(TEXT("Fixture"), Seed.GetDataset())) return false;
 	for (int32 Band = 1; Band <= 3; ++Band)
-		if (GDALFillRaster(GDALGetRasterBand(const_cast<GDALDataset*>(Seed.GetDataset()), Band), Band * 50, 0) != CE_None) return false;
-	FRasterDataset PNG{static_cast<GDALDataset*>(GDALCreateCopy(GDALGetDriverByName("PNG"), TCHAR_TO_UTF8(*Fixture), const_cast<GDALDataset*>(Seed.GetDataset()), TRUE, nullptr, nullptr, nullptr))};
+		if (GDALFillRaster(GDALGetRasterBand(Seed.GetDataset(), Band), Band * 50, 0) != CE_None) return false;
+	FRasterDataset PNG{static_cast<GDALDataset*>(GDALCreateCopy(GDALGetDriverByName("PNG"), TCHAR_TO_UTF8(*Fixture), Seed.GetDataset(), TRUE, nullptr, nullptr, nullptr))};
 	if (!TestNotNull(TEXT("Fixture PNG"), PNG.GetDataset())) return false;
 	PNG.Close();
 	UWorld* World = FAutomationEditorCommonUtils::CreateNewMap();

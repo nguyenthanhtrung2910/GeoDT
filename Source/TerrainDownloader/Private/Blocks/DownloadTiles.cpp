@@ -8,17 +8,15 @@
 #include "Pipeline/ImagePipelineResult.h"
 #include "Pipeline/BlockContext.h"
 
-namespace
-{
-using FResult = TImagePipelineResult<TArray<FTileBytes>>;
 
 // Serialize mutable download state on the HTTP thread, independently of the game thread.
 // HTTP transfers themselves are asynchronous; no thread waits for network I/O.
 class FTileDownloads : public TSharedFromThis<FTileDownloads, ESPMode::ThreadSafe>
 {
 public:
-    TArray<FTileDescriptor> Descriptors;
-    TArray<FTileBytes> Tiles;
+    using FResult = TImagePipelineResult<void>;
+    explicit FTileDownloads(TArray<FTile>& InTiles) : Tiles(InTiles) {}
+    TArray<FTile>& Tiles;
     FDownloadParams Settings;
     FBlockContext Context;
     TPromise<FResult> Promise;
@@ -40,20 +38,20 @@ public:
             }));
             return;
         }
-        for (const FTileDescriptor& Tile : Descriptors)
+        Settings.ServiceUrl.TrimStartAndEndInline();
+        if (!(Settings.ServiceUrl.StartsWith(TEXT("https://")) || Settings.ServiceUrl.StartsWith(TEXT("http://"))))
         {
-            if (!(Tile.Url.StartsWith(TEXT("https://")) || Tile.Url.StartsWith(TEXT("http://"))))
+            Promise.SetValue(FResult::Failure({.Code = TEXT("InvalidDownloadTile"), .Message = TEXT("A HTTP(S) tile URL template is required.")}));
+            return;
+        }
+        for (const FTile& Tile : Tiles)
+        {
+            if (!Tile.DownloadedBytes.IsEmpty() || Tile.Raster.GetDataset())
             {
-                Promise.SetValue(FResult::Failure({
-                    .Code = TEXT("InvalidDownloadTile"),
-                    .Message = TEXT("Tiles require HTTP(S) URLs.")
-                }));
+                Promise.SetValue(FResult::Failure({.Code = TEXT("InvalidDownloadTile"), .Message = TEXT("Downloading requires tiles with empty bytes and no dataset.")}));
                 return;
             }
         }
-        Tiles.SetNum(Descriptors.Num());
-        for (int32 Index = 0; Index < Descriptors.Num(); ++Index)
-            Tiles[Index].Id = Descriptors[Index].Id;
         Attempts.Init(0, Tiles.Num());
         ScheduleCancellationCheck();
         Pump();
@@ -88,13 +86,12 @@ private:
         Finished = true;
         if (Stopping)
         {
-            Tiles.Empty();
             Promise.SetValue(Cancelled ? FResult::Cancelled() : FResult::Failure(MoveTemp(Error)));
         }
         else
         {
             Context.Progress.Report(1.0, TEXT("Downloaded terrain tiles"));
-            Promise.SetValue(FResult::Success(MoveTemp(Tiles)));
+            Promise.SetValue(FResult::Success());
         }
     }
 
@@ -123,7 +120,12 @@ private:
     {
         const auto Request = FHttpModule::Get().CreateRequest();
         Active.Add(Index, Request);
-        Request->SetURL(Descriptors[Index].Url);
+        const FElevationTileId& Id = Tiles[Index].Id;
+        const FString Url = Settings.ServiceUrl
+            .Replace(TEXT("{z}"), *FString::FromInt(Id.Level), ESearchCase::CaseSensitive)
+            .Replace(TEXT("{x}"), *FString::FromInt(Id.Column), ESearchCase::CaseSensitive)
+            .Replace(TEXT("{y}"), *FString::FromInt(Id.Row), ESearchCase::CaseSensitive);
+        Request->SetURL(Url);
         Request->SetVerb(TEXT("GET"));
         Request->SetTimeout(static_cast<float>(Settings.TimeoutSeconds));
         Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
@@ -184,18 +186,16 @@ private:
         Pump();
     }
 };
-}
 
 FDownloadTiles::FDownloadTiles(FDownloadParams InSettings) : Settings(MoveTemp(InSettings)) {}
 
-TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(const FInput& Input, const FBlockContext& Context) const
+TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput& Input, const FBlockContext& Context) const
 {
-    auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>();
-    Downloads->Descriptors = Input; // Snapshot for the asynchronous job; caller retains its descriptors.
+    auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>(Input);
     Downloads->Settings = Settings;
     Downloads->Context = Context;
     auto Future = Downloads->Promise.GetFuture();
-    // Own the tiles and context independently of this stage's lifetime.
+    // The job borrows caller-owned tiles and owns its settings/context until completion.
     FHttpModule::Get().GetHttpManager().AddHttpThreadTask([Downloads] { Downloads->Start(); });
     return Future;
 }
