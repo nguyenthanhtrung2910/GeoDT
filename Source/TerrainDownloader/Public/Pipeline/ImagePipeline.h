@@ -2,36 +2,38 @@
 #include "Pipeline/BlockContext.h"
 #include "Async/Async.h"
 #include "Pipeline/ImagePipelineResult.h"
+#include "Pipeline/BlockIOs.h"
 
-template<typename TOutput>
-class TImagePipeline : public TSharedFromThis<TImagePipeline<TOutput>, ESPMode::ThreadSafe>
+class IImagePipelineBlock;
+class UImagePipelinePreset;
+
+// Owns named inputs, outputs and the blocks configured for a run.
+class TERRAINDOWNLOADER_API FImagePipeline : public TSharedFromThis<FImagePipeline, ESPMode::ThreadSafe>
 {
 public:
-    using FResult = TImagePipelineResult<TOutput>;
-    virtual ~TImagePipeline() = default;
-    virtual FResult Run(const FBlockContext& Context) const = 0;
+    using FResult = TImagePipelineResult<void>;
+    FImagePipeline();
+    ~FImagePipeline();
+    FImagePipeline(const FImagePipeline&) = delete;
+    FImagePipeline& operator=(const FImagePipeline&) = delete;
+    FImagePipeline(FImagePipeline&&) = delete;
+    FImagePipeline& operator=(FImagePipeline&&) = delete;
 
-    // AsyncRun requires a pipeline created with MakeShared<..., ESPMode::ThreadSafe>.
-    // The job retains it until Run finishes; completion runs on the next game-thread tick.
-    void AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion) const
-    {
-        const auto Pipeline = this->AsShared();
-        check(IsInGameThread());
-        Async(EAsyncExecution::ThreadPool, [Pipeline, Context, Completion = MoveTemp(Completion)]() mutable
-        {
-            auto Result = Context.Cancellation.IsCancellationRequested()
-                ? TImagePipelineResult<TOutput>::Cancelled() : Pipeline->Run(Context);
-            Async(EAsyncExecution::TaskGraphMainTick,
-                [Result = MoveTemp(Result), Cancellation = Context.Cancellation, Completion = MoveTemp(Completion)]() mutable
-                {
-                    check(IsInGameThread());
-                    if (Cancellation.IsCancellationRequested() && Result.GetStatus() == EImagePipelineResultStatus::Success)
-                        Result = TImagePipelineResult<TOutput>::Cancelled();
-                    if (Completion) Completion(Result);
-                });
-        });
-    }
+    // Declaration order ensures cropped/mosaic datasets close before borrowed tiles.
+    TArray<FTile> Tiles;
+    FRasterDataset Mosaic;
+    FRasterDataset Cropped;
+    TOptional<FHeightMapResult> Heightmap;
+    TOptional<FImageryResult> Imagery;
 
+    void Configure(const UImagePipelinePreset& Preset, bool bImagery);
+    void Add(TUniquePtr<IImagePipelineBlock> Block);
+    FResult Run(const FBlockContext& Context);
+    void AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion);
+
+private:
+    // Blocks are destroyed first, while all data they reference is still alive.
+    TArray<TUniquePtr<IImagePipelineBlock>> Blocks;
 };
 
 // Map a block's progress into its portion of the pipeline's progress.

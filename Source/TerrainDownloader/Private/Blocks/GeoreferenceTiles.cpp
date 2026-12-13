@@ -1,15 +1,18 @@
 #include "Blocks/GeoreferenceTiles.h"
+#include "Pipeline/ImagePipeline.h"
 
 THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-FGeoreferenceTiles::FGeoreferenceTiles(FGeoreferenceParams InParams) : Params(MoveTemp(InParams)) {}
+FGeoreferenceTiles::FGeoreferenceTiles(FImagePipeline& InPipeline, FGeoreferenceParams InParams)
+    : IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)} {}
 
-TImagePipelineResult<FGeoreferenceTiles::FOutput> FGeoreferenceTiles::Execute(FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<void> FGeoreferenceTiles::Execute(const FBlockContext& Context) const
 {
-    using FResult = TImagePipelineResult<FOutput>;
+    using FResult = TImagePipelineResult<void>;
+    auto& Input = Pipeline.Tiles;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
     for (int32 Index = 0; Index < Input.Num(); ++Index)
     {

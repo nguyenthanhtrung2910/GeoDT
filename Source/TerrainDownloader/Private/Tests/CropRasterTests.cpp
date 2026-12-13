@@ -1,3 +1,4 @@
+#include "Pipeline/ImagePipeline.h"
 #include "Blocks/CropRaster.h"
 #include "Blocks/BuildMosaic.h"
 
@@ -13,9 +14,9 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCropRasterTest, "GeoSim.Terrain.CropRaster",
 
 bool FCropRasterTest::RunTest(const FString&)
 {
-	auto MakeMosaic = [this](TArray<FTile>& Tiles, const FGeoBounds& Bounds, int32 Size = 4)
+	auto MakeMosaic = [this](FImagePipeline& Pipeline, const FGeoBounds& Bounds, int32 Size = 4)
 	{
-		auto& Tile = Tiles.Emplace_GetRef();
+		auto& Tile = Pipeline.Tiles.Emplace_GetRef();
 		Tile.Raster = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", Size, Size, 1, GDT_Float32, nullptr))};
 		OGRSpatialReference CRS;
 		CRS.SetFromUserInput(TCHAR_TO_UTF8(*Bounds.CoordinateReferenceSystem));
@@ -28,22 +29,24 @@ bool FCropRasterTest::RunTest(const FString&)
 		for (int32 Index = 0; Index < Pixels.Num(); ++Index) Pixels[Index] = float(Index / Size * 10 + Index % Size);
 		TestTrue(TEXT("Write fixture"), GDALRasterIO(GDALGetRasterBand(Tile.Raster.GetDataset(), 1), GF_Write,
 			0, 0, Size, Size, Pixels.GetData(), Size, Size, GDT_Float32, 0, 0) == CE_None);
-		return FBuildMosaic().Execute(Tiles, {});
+		return FBuildMosaic{Pipeline}.Execute({});
 	};
 	// Same operation in projected meters and US survey feet, without rescaling coordinates.
 	for (const FGeoBounds& Full : TArray<FGeoBounds>{
 		{TEXT("EPSG:3857"), 0, 0, 4, 4}, {TEXT("EPSG:2227"), 6300000, 2100000, 6300004, 2100004}})
 	{
-		TArray<FTile> Tiles{};
-		auto Source = MakeMosaic(Tiles, Full);
+		FImagePipeline Pipeline{};
+        auto& Tiles = Pipeline.Tiles;
+		auto Source = MakeMosaic(Pipeline, Full);
 		if (!TestTrue(TEXT("Fixture mosaic"), Source.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 		FCropParams Settings{.Bounds = {Full.CoordinateReferenceSystem, Full.MinX + 1, Full.MinY + 1, Full.MaxX - 1, Full.MaxY - 1}};
-		auto Mosaic = Source.TakeOutput();
-		auto Result = FCropRaster(Settings).Execute(Mosaic, {});
+		auto& Mosaic = Pipeline.Mosaic;
+		FCropParams PipelineCropSettings = Settings;
+        auto Result = FCropRaster{Pipeline, PipelineCropSettings}.Execute({});
 		Mosaic.Close();
 		Tiles.Empty(); // The independent crop must remain readable after VRT and sources close.
 		if (!TestTrue(TEXT("Crop succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-		auto Crop = Result.TakeOutput();
+		auto& Crop = Pipeline.Cropped;
 		const auto ActualBounds = Crop.GetBounds().TakeOutput();
 		TestEqual(TEXT("Independent MEM driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(Crop.GetDataset())))), FString(TEXT("MEM")));
 		OGRSpatialReference ExpectedCRS, BoundsCRS;
@@ -61,15 +64,16 @@ bool FCropRasterTest::RunTest(const FString&)
 		TestEqual(TEXT("Cropped first pixel"), Values[0], 11.0f);
 		TestEqual(TEXT("Cropped last pixel"), Values[3], 22.0f);
 	}
-	TArray<FTile> GeographicTiles{};
-	auto Source = MakeMosaic(GeographicTiles, {TEXT("EPSG:3857"), 0, 0, 4, 4});
+	FImagePipeline GeographicPipeline{};
+	auto Source = MakeMosaic(GeographicPipeline, {TEXT("EPSG:3857"), 0, 0, 4, 4});
 	if (Source.GetStatus() != EImagePipelineResultStatus::Success) return false;
 	FCropParams Geographic{.Bounds = {TEXT("EPSG:4326"), 0.00001, 0.00001, 0.00002, 0.00002}};
-	FRasterDataset Mosaic = Source.TakeOutput();
-	auto GeographicCrop = FCropRaster(Geographic).Execute(Mosaic, {});
+	auto& Mosaic = GeographicPipeline.Mosaic;
+	FCropParams GeographicPipelineCropSettings = Geographic;
+    auto GeographicCrop = FCropRaster{GeographicPipeline, GeographicPipelineCropSettings}.Execute({});
 	if (TestTrue(TEXT("Different input CRS is converted by GDAL"), GeographicCrop.GetStatus() == EImagePipelineResultStatus::Success))
 	{
-		auto Crop = GeographicCrop.TakeOutput();
+		auto& Crop = GeographicPipeline.Cropped;
 		const auto ActualBounds = Crop.GetBounds().TakeOutput();
 		GDALDatasetH Cropped = Crop.GetDataset();
 		GDALDatasetH Original = Mosaic.GetDataset();
@@ -88,16 +92,19 @@ bool FCropRasterTest::RunTest(const FString&)
 		TestTrue(TEXT("Result has pixels"), GDALGetRasterXSize(Cropped) > 0 && GDALGetRasterYSize(Cropped) > 0);
 	}
 	FCropParams Equivalent{.Bounds = {UTF8_TO_TCHAR(GDALGetProjectionRef(Mosaic.GetDataset())), 1, 1, 3, 3}};
-	TestTrue(TEXT("Equivalent WKT and EPSG CRS accepted"), FCropRaster(Equivalent).Execute(Mosaic, {}).GetStatus() == EImagePipelineResultStatus::Success);
-	TArray<FTile> OutsideTiles{};
-	auto OutsideSource = MakeMosaic(OutsideTiles, {TEXT("EPSG:3857"), 0, 0, 4, 4});
+	GeographicPipelineCropSettings = Equivalent;
+	TestTrue(TEXT("Equivalent WKT and EPSG CRS accepted"), FCropRaster{GeographicPipeline, GeographicPipelineCropSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Success);
+	FImagePipeline OutsidePipeline{};
+	auto OutsideSource = MakeMosaic(OutsidePipeline, {TEXT("EPSG:3857"), 0, 0, 4, 4});
 	if (OutsideSource.GetStatus() != EImagePipelineResultStatus::Success) return false;
-	TestTrue(TEXT("Non-overlapping request fails"), FCropRaster({.Bounds = {TEXT("EPSG:3857"), 5, 5, 6, 6}})
-		.Execute(OutsideSource.TakeOutput(), {}).GetStatus() == EImagePipelineResultStatus::Failure);
-	TestTrue(TEXT("Missing mosaic rejected"), FCropRaster(Geographic).Execute({}, {}).GetStatus() == EImagePipelineResultStatus::Failure);
+	FCropParams OutsidePipelineCropSettings = {.Bounds = {TEXT("EPSG:3857"), 5, 5, 6, 6}};
+	TestTrue(TEXT("Non-overlapping request fails"), FCropRaster{OutsidePipeline, OutsidePipelineCropSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	FImagePipeline MissingPipeline{};
+    FCropParams MissingPipelineCropSettings = Geographic;
+	TestTrue(TEXT("Missing mosaic rejected"), FCropRaster{MissingPipeline, MissingPipelineCropSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), FCropRaster(Geographic).Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), FCropRaster{MissingPipeline, MissingPipelineCropSettings}.Execute({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

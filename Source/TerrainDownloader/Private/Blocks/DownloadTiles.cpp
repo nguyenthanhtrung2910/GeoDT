@@ -1,4 +1,5 @@
 #include "Blocks/DownloadTiles.h"
+#include "Pipeline/ImagePipeline.h"
 #include "Pipeline/BlockIOs.h"
 #include "Pipeline/BlockParams.h"
 #include "HttpManager.h"
@@ -10,7 +11,7 @@
 
 
 // Serialize mutable download state on the HTTP thread, independently of the game thread.
-// HTTP transfers themselves are asynchronous; no thread waits for network I/O.
+// HTTP transfers are asynchronous; Execute waits on the calling thread.
 class FTileDownloads : public TSharedFromThis<FTileDownloads, ESPMode::ThreadSafe>
 {
 public:
@@ -187,15 +188,16 @@ private:
     }
 };
 
-FDownloadTiles::FDownloadTiles(FDownloadParams InSettings) : Settings(MoveTemp(InSettings)) {}
+FDownloadTiles::FDownloadTiles(FImagePipeline& InPipeline, FDownloadParams InSettings)
+    : IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)} {}
 
-TFuture<TImagePipelineResult<FDownloadTiles::FOutput>> FDownloadTiles::Execute(FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<void> FDownloadTiles::Execute(const FBlockContext& Context) const
 {
-    auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>(Input);
+    auto Downloads = MakeShared<FTileDownloads, ESPMode::ThreadSafe>(Pipeline.Tiles);
     Downloads->Settings = Settings;
     Downloads->Context = Context;
     auto Future = Downloads->Promise.GetFuture();
     // The job borrows caller-owned tiles and owns its settings/context until completion.
     FHttpModule::Get().GetHttpManager().AddHttpThreadTask([Downloads] { Downloads->Start(); });
-    return Future;
+    return Future.Consume();
 }

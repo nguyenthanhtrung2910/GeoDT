@@ -1,17 +1,15 @@
 #pragma once
 
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockParams.h"
 
 // Save RGB/RGBA imagery without scaling or changing its Byte/UInt16 sample type.
-class TERRAINDOWNLOADER_API FEncodeImagePNG
+class TERRAINDOWNLOADER_API FEncodeImagePNG : public IImagePipelineBlock
 {
 public:
-	using FInput = FRasterDataset;
-	using FOutput = FImageryResult;
-	explicit FEncodeImagePNG(FImagePNGParams InSettings);
-	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
+	explicit FEncodeImagePNG(FImagePipeline& InPipeline, FImagePNGParams InSettings = {});
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 
 private:
-	FImagePNGParams Settings;
+    FImagePNGParams Settings;
 };

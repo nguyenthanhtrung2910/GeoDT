@@ -1,4 +1,5 @@
 #include "Blocks/BuildMosaic.h"
+#include "Pipeline/ImagePipeline.h"
 #include "Misc/ScopeExit.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -7,21 +8,23 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_error.h"
 THIRD_PARTY_INCLUDES_END
 
-FBuildMosaic::FBuildMosaic(FBuildMosaicParams InParams) : Params(MoveTemp(InParams)) {}
+FBuildMosaic::FBuildMosaic(FImagePipeline& InPipeline, FBuildMosaicParams InParams)
+    : IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)} {}
 
-TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) const
 {
-	using FResult = TImagePipelineResult<FOutput>;
+	using FResult = TImagePipelineResult<void>;
+    auto& Input = Pipeline.Tiles;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Input.IsEmpty())
 		return FResult::Failure({.Code = TEXT("EmptyMosaic"), .Message = TEXT("At least one opened tile is required.")});
 
 	TArray<GDALDatasetH> Sources;
 	Sources.Reserve(Input.Num());
-	for (const FTile& Tile : Input)
+	for (FTile& Tile : Input)
 	{
 		// GDAL read APIs require a mutable C handle; this source is only read.
-		GDALDatasetH Source = const_cast<GDALDataset*>(Tile.Raster.GetDataset());
+		GDALDatasetH Source = Tile.Raster.GetDataset();
 		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 		double Transform[6];
 		if (!Source || !GDALGetSpatialRef(Source)
@@ -96,5 +99,6 @@ TImagePipelineResult<FBuildMosaic::FOutput> FBuildMosaic::Execute(const FInput& 
 			.Code = TEXT("MosaicMetadataFailed"), .Message = TEXT("Cannot preserve the source AREA_OR_POINT metadata.")
 		});
 	Context.Progress.Report(1.0, TEXT("Built virtual raster mosaic"));
-	return FResult::Success(MoveTemp(Mosaic));
+	Pipeline.Mosaic = MoveTemp(Mosaic);
+    return FResult::Success();
 }

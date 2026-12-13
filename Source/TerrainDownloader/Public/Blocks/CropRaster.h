@@ -1,17 +1,15 @@
 #pragma once
 
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockParams.h"
 
 // Copy a rectangular crop with GDALTranslate, retaining the mosaic's CRS and resolution.
-class TERRAINDOWNLOADER_API FCropRaster
+class TERRAINDOWNLOADER_API FCropRaster : public IImagePipelineBlock
 {
 public:
-	using FInput = FRasterDataset;
-	using FOutput = FRasterDataset;
-	explicit FCropRaster(FCropParams Settings);
-	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
+	explicit FCropRaster(FImagePipeline& InPipeline, FCropParams InSettings = {});
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 
 private:
-	FCropParams Settings;
+    FCropParams Settings;
 };

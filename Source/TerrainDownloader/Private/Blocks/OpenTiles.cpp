@@ -1,4 +1,5 @@
 #include "Blocks/OpenTiles.h"
+#include "Pipeline/ImagePipeline.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeExit.h"
 #include "Pipeline/ImagePipelineResult.h"
@@ -8,9 +9,12 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_vsi.h"
 THIRD_PARTY_INCLUDES_END
 
-TImagePipelineResult<FOpenTiles::FOutput> FOpenTiles::Execute(FInput& Input, const FBlockContext& Context) const
+FOpenTiles::FOpenTiles(FImagePipeline& InPipeline) : IImagePipelineBlock{InPipeline} {}
+
+TImagePipelineResult<void> FOpenTiles::Execute(const FBlockContext& Context) const
 {
-    using FResult = TImagePipelineResult<FOutput>;
+    using FResult = TImagePipelineResult<void>;
+    auto& Input = Pipeline.Tiles;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
     for (int32 Index = 0; Index < Input.Num(); ++Index)
     {

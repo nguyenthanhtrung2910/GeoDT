@@ -1,4 +1,5 @@
 #include "Blocks/EncodeImagePNG.h"
+#include "Pipeline/ImagePipeline.h"
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -7,15 +8,16 @@ THIRD_PARTY_INCLUDES_START
 #include "gdal.h"
 THIRD_PARTY_INCLUDES_END
 
-FEncodeImagePNG::FEncodeImagePNG(FImagePNGParams InSettings) : Settings(MoveTemp(InSettings)) {}
+FEncodeImagePNG::FEncodeImagePNG(FImagePipeline& InPipeline, FImagePNGParams InSettings)
+    : IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)} {}
 
-TImagePipelineResult<FEncodeImagePNG::FOutput> FEncodeImagePNG::Execute(
-	const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<void> FEncodeImagePNG::Execute(const FBlockContext& Context) const
 {
-	using FResult = TImagePipelineResult<FOutput>;
+	using FResult = TImagePipelineResult<void>;
+    auto& Input = Pipeline.Cropped;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	// GDAL's C API takes mutable handles even when reading the source.
-	const GDALDatasetH Source = const_cast<GDALDataset*>(Input.GetDataset());
+	const GDALDatasetH Source = Input.GetDataset();
 	if (!Source || (GDALGetRasterCount(Source) != 3 && GDALGetRasterCount(Source) != 4))
 		return FResult::Failure({
 			.Code = TEXT("InvalidImageRaster"), .Message = TEXT("Image PNG requires RGB or RGBA bands.")
@@ -54,9 +56,10 @@ TImagePipelineResult<FEncodeImagePNG::FOutput> FEncodeImagePNG::Execute(
 	if (!bCreated || CloseError.IsSet())
 		return FResult::Failure({.Code = TEXT("PNGWriteFailed"), .Message = TEXT("Cannot save the imagery PNG.")});
 	bComplete = true;
-	return FResult::Success({
+	Pipeline.Imagery.Emplace(FImageryResult{
 		.FilePath = FilePath,
 		.Bounds = Bounds.TakeOutput(),
 		.Resolution = FIntPoint{GDALGetRasterXSize(Source), GDALGetRasterYSize(Source)},
 	});
+    return FResult::Success();
 }

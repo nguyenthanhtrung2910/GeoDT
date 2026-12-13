@@ -12,3 +12,4 @@ FGeoBounds UImagePipelinePreset::GetBounds() const
 			                          .MinY = Minimum.Y, .MaxX = Maximum.X, .MaxY = Maximum.Y
 		                          };
 }
+

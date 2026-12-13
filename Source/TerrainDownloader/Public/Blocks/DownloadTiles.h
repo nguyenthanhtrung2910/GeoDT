@@ -1,20 +1,18 @@
 #pragma once
 
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockParams.h"
 
 class FTileDownloads;
 
 // Download planned tiles into bounded in-memory buffers with retries and cancellation.
-class TERRAINDOWNLOADER_API FDownloadTiles
+class TERRAINDOWNLOADER_API FDownloadTiles : public IImagePipelineBlock
 {
 public:
-	using FInput = TArray<FTile>;
-	using FOutput = void;
-	explicit FDownloadTiles(FDownloadParams Settings);
-	// Input must remain alive and unmodified until the future is ready, including after cancellation.
-	TFuture<TImagePipelineResult<FOutput>> Execute(FInput& Input, const FBlockContext& Context) const;
+	explicit FDownloadTiles(FImagePipeline& InPipeline, FDownloadParams InSettings = {});
+	// Waits for HTTP completion; call from a worker to avoid blocking the editor.
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 
 private:
-	FDownloadParams Settings;
+    FDownloadParams Settings;
 };

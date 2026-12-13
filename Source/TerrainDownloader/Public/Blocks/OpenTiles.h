@@ -1,14 +1,13 @@
 #pragma once
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockIOs.h"
 
 // Decode LERC/JPEG/PNG bytes into each tile's writable MEM raster. No georeferencing.
-class TERRAINDOWNLOADER_API FOpenTiles
+class TERRAINDOWNLOADER_API FOpenTiles : public IImagePipelineBlock
 {
 public:
-    using FInput = TArray<FTile>;
-    using FOutput = void;
-    TImagePipelineResult<FOutput> Execute(FInput& Input, const FBlockContext& Context) const;
+    explicit FOpenTiles(FImagePipeline& InPipeline);
+    virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 	
 private:
     static TOptional<FImagePipelineError> PopulateRasterDataset(FRasterDataset& Raster, const FTile& Tile,

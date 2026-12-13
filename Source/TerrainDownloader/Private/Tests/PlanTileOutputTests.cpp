@@ -1,4 +1,5 @@
 #include "Blocks/PlanTiles.h"
+#include "Pipeline/ImagePipeline.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -8,11 +9,13 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FPlanTileOutputTest, "GeoSim.Terrain.PlanTileOu
 
 bool FPlanTileOutputTest::RunTest(const FString&)
 {
-    auto Result = FPlanTiles{FTileParams{
-        .Level = 2,
-        .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}}}.Execute({});
+    FImagePipeline Pipeline{};
+    FTileParams PipelineTilesSettings = FTileParams{.Level = 2,
+        .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}};
+    Pipeline.Add(MakeUnique<FPlanTiles>(Pipeline, PipelineTilesSettings));
+    auto Result = Pipeline.Run({});
     if (!TestTrue(TEXT("Planning succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-    auto Tiles = Result.TakeOutput();
+    const auto& Tiles = Pipeline.Tiles;
     if (!TestEqual(TEXT("Four intersecting tiles"), Tiles.Num(), 4)) return false;
     for (int32 Index = 0; Index < Tiles.Num(); ++Index)
     {
@@ -23,10 +26,8 @@ bool FPlanTileOutputTest::RunTest(const FString&)
     }
     FTerrainCancellationSource Cancellation;
     Cancellation.Cancel();
-    auto Cancelled = FPlanTiles{FTileParams{
-        .Level = 2,
-        .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}}}.Execute(
-            {.Cancellation = Cancellation.GetToken(), .Progress = {}});
+    auto Cancelled = Pipeline.Run({.Cancellation = Cancellation.GetToken(), .Progress = {}});
+    TestEqual(TEXT("Cancellation preserves existing tiles"), Pipeline.Tiles.Num(), 4);
     TestTrue(TEXT("Cancelled result"), Cancelled.GetStatus() == EImagePipelineResultStatus::Cancelled);
     return true;
 }

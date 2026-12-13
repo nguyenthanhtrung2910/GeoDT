@@ -1,4 +1,5 @@
 #include "Blocks/EncodeHeightmapPNG.h"
+#include "Pipeline/ImagePipeline.h"
 #include "Misc/ScopeExit.h"
 #include "Misc/Paths.h"
 #include "HAL/FileManager.h"
@@ -12,13 +13,15 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_string.h"
 THIRD_PARTY_INCLUDES_END
 
-FEncodeHeightmapPNG::FEncodeHeightmapPNG(FPNGParams InSettings) : Settings(MoveTemp(InSettings)) {}
+FEncodeHeightmapPNG::FEncodeHeightmapPNG(FImagePipeline& InPipeline, FPNGParams InSettings)
+    : IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)} {}
 
-TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(const FInput& Input, const FBlockContext& Context) const
+TImagePipelineResult<void> FEncodeHeightmapPNG::Execute(const FBlockContext& Context) const
 {
-	using FResult = TImagePipelineResult<FOutput>;
+	using FResult = TImagePipelineResult<void>;
+    auto& Input = Pipeline.Cropped;
 	// GDAL read APIs require a mutable C handle; writes target independent datasets.
-	GDALDatasetH Source = const_cast<GDALDataset*>(Input.GetDataset());
+	GDALDatasetH Source = Input.GetDataset();
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (!Source || GDALGetRasterCount(Source) != 1)
 		return FResult::Failure({
@@ -72,7 +75,7 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 			&& MaskBand && GDALRasterIO(MaskBand, GF_Read, 0, Row, Width, 1, Mask.GetData(), Width, 1, GDT_Byte, 0, 0)
 			== CE_None;
 	};
-	FOutput Output{};
+	FHeightMapResult Output{};
 	bool HasValidHeight = false;
 	for (int32 Row = 0; Row < Height; ++Row)
 	{
@@ -175,5 +178,6 @@ TImagePipelineResult<FEncodeHeightmapPNG::FOutput> FEncodeHeightmapPNG::Execute(
 	Context.Progress.Report(1.0, Settings.bSaveToFile
 		                             ? TEXT("Prepared height samples and saved PNG")
 		                             : TEXT("Prepared height samples in memory"));
-	return FResult::Success(MoveTemp(Output));
+	Pipeline.Heightmap.Emplace(MoveTemp(Output));
+    return FResult::Success();
 }

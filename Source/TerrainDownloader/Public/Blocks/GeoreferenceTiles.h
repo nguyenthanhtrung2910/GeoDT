@@ -1,19 +1,16 @@
 #pragma once
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockParams.h"
 
 // Apply standard Slippy georeferencing using each tile's retained ID.
-class TERRAINDOWNLOADER_API FGeoreferenceTiles
+class TERRAINDOWNLOADER_API FGeoreferenceTiles : public IImagePipelineBlock
 {
 public:
-    using FInput = TArray<FTile>;
-    using FOutput = void;
-    explicit FGeoreferenceTiles(FGeoreferenceParams InParams = {});
-    TImagePipelineResult<FOutput> Execute(FInput& Input, const FBlockContext& Context) const;
+    explicit FGeoreferenceTiles(FImagePipeline& InPipeline, FGeoreferenceParams InParams = {});
+    virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
     
 private:
+    FGeoreferenceParams Params;
     static TOptional<FImagePipelineError> CalculateBoundsAndSpan(FGeoBounds& Bounds, double& Span, const FElevationTileId& Id);
     TOptional<FImagePipelineError> AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds, const FVector2D& Span) const;
-
-    FGeoreferenceParams Params;
 };

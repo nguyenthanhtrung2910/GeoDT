@@ -1,3 +1,4 @@
+#include "Pipeline/ImagePipeline.h"
 #include "Blocks/EncodeImagePNG.h"
 
 
@@ -22,7 +23,9 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 	for (const GDALDataType Type : {GDT_Byte, GDT_UInt16})
 	for (const int32 Bands : {3, 4})
 	{
-		FRasterDataset Source{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 2, Bands, Type, nullptr))};
+		FImagePipeline Pipeline{};
+        auto& Source = Pipeline.Cropped;
+        Source = FRasterDataset{static_cast<GDALDataset*>(GDALCreate(GDALGetDriverByName("MEM"), "", 3, 2, Bands, Type, nullptr))};
 		if (!TestNotNull(TEXT("Fixture dataset"), Source.GetDataset())) return false;
         GDALDatasetH Dataset = Source.GetDataset();
         OGRSpatialReference CRS{};
@@ -39,9 +42,12 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 				0, 0, 3, 2, Values, 3, 2, GDT_UInt16, 0, 0) == CE_None)) return false;
 		}
 		const FString Path = Directory / FString::Printf(TEXT("Image_%d_%d.png"), int32(Type), Bands);
-		auto Result = FEncodeImagePNG{{.FilePath = Path}}.Execute(Source, {});
+		FImagePNGParams PipelineImageryPNGSettings = {.FilePath = Path};
+        const FEncodeImagePNG Encoder{Pipeline, PipelineImageryPNGSettings};
+        PipelineImageryPNGSettings.FilePath.Empty(); // The block retains its own settings snapshot.
+        auto Result = Encoder.Execute({});
 		if (!TestTrue(TEXT("Save image"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-		const auto Output = Result.TakeOutput();
+		const auto Output = Pipeline.Imagery.GetValue();
 		TestEqual(TEXT("Image dimensions"), Output.Resolution, FIntPoint(3, 2));
 		TestEqual(TEXT("Saved path"), Output.FilePath, FPaths::ConvertRelativePathToFull(Path));
 		TestEqual(TEXT("Bounds preserve CRS units"), Output.Bounds.MinX, 10.0);
@@ -60,11 +66,13 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 			for (int32 Index = 0; Index < 6; ++Index) TestEqual(TEXT("Exact pixel/alpha value"), Pixels[Index], Expected[Index]);
 		}
 		if (Bands == 4) TestTrue(TEXT("Alpha channel preserved"), GDALGetRasterColorInterpretation(GDALGetRasterBand(Saved, 4)) == GCI_AlphaBand);
-		TestTrue(TEXT("Missing path rejected"), FEncodeImagePNG{{}}.Execute(Source, {}).GetStatus() == EImagePipelineResultStatus::Failure);
+		PipelineImageryPNGSettings = {};
+		TestTrue(TEXT("Missing path rejected"), FEncodeImagePNG{Pipeline, PipelineImageryPNGSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
 	}
+	FImagePipeline CancelledPipeline{};
 	FTerrainCancellationSource Cancellation{};
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), FEncodeImagePNG{{}}.Execute({}, {Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), FEncodeImagePNG{CancelledPipeline}.Execute({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

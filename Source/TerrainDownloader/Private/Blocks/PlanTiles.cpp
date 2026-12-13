@@ -1,4 +1,5 @@
 #include "Blocks/PlanTiles.h"
+#include "Pipeline/ImagePipeline.h"
 
 #include <limits>
 #include <cmath>
@@ -9,11 +10,12 @@ namespace
 constexpr double WorldHalf = 20037508.342789244;
 }
 
-FPlanTiles::FPlanTiles(FTileParams Params) : Params(MoveTemp(Params)) {}
+FPlanTiles::FPlanTiles(FImagePipeline& InPipeline, FTileParams InParams)
+    : IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)} {}
 
-TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContext& Context) const
+TImagePipelineResult<void> FPlanTiles::Execute(const FBlockContext& Context) const
 {
-    using FResult = TImagePipelineResult<FOutput>;
+    using FResult = TImagePipelineResult<void>;
     if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
     if (Params.Level < 0 || Params.Level > 30)
         return FResult::Failure({
@@ -35,7 +37,7 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContex
             .Message = TEXT("Tile range exceeds the array's capacity; reduce the area or zoom.")
         });
 
-    FOutput TileIds;
+    TArray<FTile> TileIds;
     TileIds.Reserve(static_cast<int32>(Count));
     for (int32 Row = MinRow; Row <= MaxRow; ++Row)
     {
@@ -46,7 +48,8 @@ TImagePipelineResult<FPlanTiles::FOutput> FPlanTiles::Execute(const FBlockContex
         }
     }
     Context.Progress.Report(1.0, TEXT("Created tile IDs"));
-    return FResult::Success(MoveTemp(TileIds));
+    Pipeline.Tiles = MoveTemp(TileIds);
+    return FResult::Success();
 }
 
 TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)

@@ -1,4 +1,5 @@
 #include "Blocks/PlanTiles.h"
+#include "Pipeline/ImagePipeline.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 
@@ -13,12 +14,17 @@ bool FPlanTilesCRSTest::RunTest(const FString&)
     {
         FGeoBounds Converted = Input;
         if (!TestFalse(TEXT("Reference conversion succeeds"), Converted.ConvertToCRS(TEXT("EPSG:3857")).IsSet())) return false;
-        auto OriginalResult = FPlanTiles{FTileParams{.Level = 8, .Bounds = Input}}.Execute({});
-        auto ConvertedResult = FPlanTiles{FTileParams{.Level = 8, .Bounds = Converted}}.Execute({});
+        FImagePipeline Original{}, Reference{};
+        FTileParams OriginalTilesSettings = FTileParams{.Level = 8, .Bounds = Input};
+        FTileParams ReferenceTilesSettings = FTileParams{.Level = 8, .Bounds = Converted};
+        Original.Add(MakeUnique<FPlanTiles>(Original, OriginalTilesSettings));
+        Reference.Add(MakeUnique<FPlanTiles>(Reference, ReferenceTilesSettings));
+        auto OriginalResult = Original.Run({});
+        auto ConvertedResult = Reference.Run({});
         if (!TestTrue(TEXT("Planner converts the input CRS"), OriginalResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
         if (!TestTrue(TEXT("Already converted input succeeds"), ConvertedResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-        auto Tiles = OriginalResult.TakeOutput();
-        auto Expected = ConvertedResult.TakeOutput();
+        const auto& Tiles = Original.Tiles;
+        const auto& Expected = Reference.Tiles;
         if (TestEqual(TEXT("Same tile count for both CRSs"), Tiles.Num(), Expected.Num()))
             for (int32 Index = 0; Index < Tiles.Num(); ++Index)
             {
@@ -27,8 +33,11 @@ bool FPlanTilesCRSTest::RunTest(const FString&)
             }
         TestTrue(TEXT("Caller bounds stay in their original units"), Input.MinX == (Input.CoordinateReferenceSystem == TEXT("EPSG:4326") ? 1.0 : 6300000.0));
     }
-    auto Invalid = FPlanTiles{FTileParams{.Level = 8,
-        .Bounds = {.CoordinateReferenceSystem = TEXT(""), .MinX = 0, .MinY = 0, .MaxX = 1, .MaxY = 1}}}.Execute({});
+    FImagePipeline InvalidPipeline{};
+    FTileParams InvalidPipelineTilesSettings = FTileParams{.Level = 8,
+        .Bounds = {.CoordinateReferenceSystem = TEXT(""), .MinX = 0, .MinY = 0, .MaxX = 1, .MaxY = 1}};
+    InvalidPipeline.Add(MakeUnique<FPlanTiles>(InvalidPipeline, InvalidPipelineTilesSettings));
+    auto Invalid = InvalidPipeline.Run({});
     if (TestTrue(TEXT("Missing source CRS rejected"), Invalid.GetStatus() == EImagePipelineResultStatus::Failure))
         TestEqual(TEXT("Conversion error propagated"), Invalid.GetError().Code, FName(TEXT("InvalidBounds")));
     return true;

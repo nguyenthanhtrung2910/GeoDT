@@ -1,18 +1,16 @@
 #pragma once
 
-#include "Pipeline/BlockContext.h"
+#include "Pipeline/ImagePipelineBlock.h"
 #include "Pipeline/BlockParams.h"
 
 // Build a virtual mosaic borrowing source datasets without copying or transferring ownership.
-class TERRAINDOWNLOADER_API FBuildMosaic
+class TERRAINDOWNLOADER_API FBuildMosaic : public IImagePipelineBlock
 {
 public:
-	using FInput = TArray<FTile>;
-	using FOutput = FRasterDataset;
 
-	// Caller must keep every source dataset alive until the returned VRT is closed.
-	explicit FBuildMosaic(FBuildMosaicParams InParams = {});
-	TImagePipelineResult<FOutput> Execute(const FInput& Input, const FBlockContext& Context) const;
+	// The pipeline keeps source tiles alive until its mosaic closes.
+	explicit FBuildMosaic(FImagePipeline& InPipeline, FBuildMosaicParams InParams = {});
+	TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 private:
-	FBuildMosaicParams Params;
+    FBuildMosaicParams Params;
 };
