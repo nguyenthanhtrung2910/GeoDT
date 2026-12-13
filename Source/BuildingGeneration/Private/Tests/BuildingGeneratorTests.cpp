@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BuildingPipeline.h"
+#include "BuildingPipelinePreset.h"
 #include "Building.h"
 #include "LandscapeGenerator.h"
 #include "Landscape.h"
@@ -23,7 +24,7 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 {
 	UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
 	ALandscapeGenerator* Terrain{World->SpawnActor<ALandscapeGenerator>()};
-	FHeightMapResult Heightmap{
+	FHeightmapResult Heightmap{
 		.Bounds = FGeoBounds{.CoordinateReferenceSystem = TEXT("EPSG:3857"),
 			.MinX = 111300.0, .MinY = 111300.0, .MaxX = 111584.0, .MaxY = 111580.0},
 		.Resolution = FIntPoint{71, 70}, .MinElevationMeters = 0.0, .MaxElevationMeters = 100.0};
@@ -35,7 +36,11 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	ALandscape* Landscape{Terrain->SpawnedLandscape.Get()};
 	ABuildingGenerator* Buildings{World->SpawnActor<ABuildingGenerator>()};
 	Buildings->SetActorLocation(FVector{300.0, 400.0, 100.0});
-	Buildings->LandscapeGenerator = Terrain;
+	Buildings->TargetLandscape = Landscape;
+	Buildings->Preset = NewObject<UBuildingPipelinePreset>();
+	Buildings->Preset->TargetCRS = Terrain->LandscapeCRS;
+	Buildings->Preset->Origin = Terrain->GeographicOrigin;
+	Buildings->Preset->GeographicToLandscape = Terrain->GeographicToLandscape;
 	const FString Path{FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("BuildingActor"), TEXT(".osm"))};
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
 	const FString Fixture{TEXT(
@@ -48,7 +53,7 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 		"<nd ref=\"4\"/><nd ref=\"1\"/><tag k=\"building\" v=\"yes\"/></way></osm>")};
 	if (!TestTrue(TEXT("Write fixture"), FFileHelper::SaveStringToFile(Fixture, *Path)))
 		return false;
-	Buildings->OSMFile.FilePath = Path;
+	Buildings->Preset->OSMFile.FilePath = Path;
 	Buildings->GenerateBuildingSplines();
 	AddInfo(Buildings->Status);
 	if (!TestEqual(TEXT("One building generated"), Buildings->GeneratedBuildings.Num(), 1))
@@ -82,7 +87,7 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 		&& IsValid(Buildings->GeneratedBuildings[0]) && Buildings->GeneratedBuildings[0] == Building);
 	TestTrue(TEXT("Undo restores spline ownership"), IsValid(Building->FootprintSpline)
 		&& Building->FootprintSpline->GetOwner() == Building);
-	Buildings->OSMFile.FilePath = Path + TEXT(".missing");
+	Buildings->Preset->OSMFile.FilePath = Path + TEXT(".missing");
 	Buildings->GenerateBuildingSplines();
 	TestTrue(TEXT("Import failure keeps previous building"), Buildings->GeneratedBuildings.Num() == 1
 		&& Buildings->GeneratedBuildings[0] == Building);

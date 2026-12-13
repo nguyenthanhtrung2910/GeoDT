@@ -7,11 +7,11 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_error.h"
 THIRD_PARTY_INCLUDES_END
 
-TImagePipelineResult<void> FImagePipeline::BuildMosaic(const FBlockContext& Context)
+TPipelineResult<void> FImagePipeline::BuildMosaic(const FBlockContext& Context)
 {
 	// BuildMosaic stage: settings are owned by this pipeline.
 	const auto& Params = Parameters.Mosaic;
-	using FResult = TImagePipelineResult<void>;
+	using FResult = TPipelineResult<void>;
 	auto& Input = this->Tiles;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Input.IsEmpty())

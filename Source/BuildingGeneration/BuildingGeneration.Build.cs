@@ -6,10 +6,14 @@ public class BuildingGeneration : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine"]);
+		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine", "GDALBridge", "DataProcessing"]);
 		// Load GDAL through its wrapper and link native API calls through GDALLibrary.
 		PrivateDependencyModuleNames.AddRange([
-			"GDALBridge", "GDALLibrary", "TerrainDownloader", "Landscape", "UnrealEd", "GeometryCore",
+			"GDALLibrary",
+			"TerrainDownloader",
+			"Landscape",
+			"UnrealEd",
+			"GeometryCore",
 			"GeometryFramework"
 		]);
 	}

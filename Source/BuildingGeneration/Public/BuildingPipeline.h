@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "VectorDataset.h"
+#include "ProcessingPipeline.h"
+#include "PipelineResult.h"
 
 class OGRLinearRing;
 class OGRPolygon;
@@ -36,34 +38,25 @@ struct FBuildingSplineFootprint
 	TArray<FBuildingSplineRing> Interiors;
 };
 
-struct FBuildingPipelineError
-{
-	FName Code;
-	FString Message;
-};
-
-struct FBuildingPipelineResult
-{
-	// Failure never returns partial footprints. Empty successful imports are valid.
-	TArray<FBuildingSplineFootprint> Footprints;
-	TOptional<FBuildingPipelineError> Error;
-	bool IsSuccess() const { return !Error.IsSet(); }
-};
-
 // Synchronous, single-caller pipeline. Owns the open dataset until rerun or destruction.
-class BUILDINGGENERATION_API FBuildingPipeline
+class BUILDINGGENERATION_API FBuildingPipeline : public FProcessingPipeline
 {
 public:
-	~FBuildingPipeline();
-	FBuildingImportParams Params;
-	FVectorDataset Dataset;
-	FBuildingPipelineResult Run();
+	virtual ~FBuildingPipeline() override;
+	virtual TOptional<FPipelineError> Configure(const UDataAsset& Preset) override;
+	virtual FResult Run(const FBlockContext& Context) override;
+
+	FVectorDataset Dataset{};
+	TOptional<TArray<FBuildingSplineFootprint>> Output{};
+
+	FBuildingImportParams Params{};
 
 private:
 	// Retain temporary XML while GDAL may still read it lazily.
-	FString PreparedOSMPath;
+	FString PreparedOSMPath{};
+
 	void ClosePreparedDataset();
-	TOptional<FBuildingPipelineError> PrepareOSM(FString& DatasetPath);
-	bool ReadRing(const OGRLinearRing* Ring, double UnitsToCm, FBuildingSplineRing& Output) const;
-	bool ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm, FBuildingSplineFootprint& Output) const;
+	TOptional<FPipelineError> PrepareOSM(FString& DatasetPath);
+	bool ReadRing(const OGRLinearRing* Ring, double UnitsToCm, FBuildingSplineRing& OutData) const;
+	bool ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm, FBuildingSplineFootprint& OutData) const;
 };

@@ -15,6 +15,11 @@
 	"IsExperimentalVersion": false,
 	"Installed": false,
 	"Modules": [
+        {
+            "Name": "DataProcessing",
+            "Type": "Runtime",
+            "LoadingPhase": "Default"
+        },
 		{
 			"Name": "GDALBridge",
 			"Type": "Runtime",

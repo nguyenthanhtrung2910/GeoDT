@@ -11,13 +11,23 @@ enum class EImagePipelineAreaInput : uint8
 	Area UMETA(DisplayName = "GeoArea (Center / Half Extent)")
 };
 
-// Shared pipeline configuration, including the requested area.
+UENUM()
+enum class EImagePipelineOutputType : uint8
+{
+	Heightmap,
+	Imagery
+};
+
+// Configuration for one pipeline run, including its requested area and output type.
 UCLASS(BlueprintType)
 class TERRAINDOWNLOADER_API UImagePipelinePreset : public UDataAsset
 {
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category="Output")
+	EImagePipelineOutputType OutputType = EImagePipelineOutputType::Heightmap;
+
 	UPROPERTY(EditAnywhere, Category = "Area")
 	EImagePipelineAreaInput AreaInput = EImagePipelineAreaInput::Bounds;
 	UPROPERTY(EditAnywhere, Category = "Area",
@@ -43,32 +53,22 @@ public:
 		))
 	FVector2D HalfExtent = FVector2D(0.005, 0.005);
 
-	UPROPERTY(EditAnywhere, Category="Heightmap|Tiles", meta=(ToolTip="Slippy URL template using {z}, {x}, {y}."))
+	UPROPERTY(EditAnywhere, Category="Tiles", meta=(ToolTip="Slippy URL template using {z}, {x}, {y}."))
 	FString TileUrlTemplate = TEXT(
 		"https://elevation3d.arcgis.com/arcgis/rest/services/WorldElevation3D/Terrain3D/ImageServer/tile/{z}/{y}/{x}");
-	UPROPERTY(EditAnywhere, Category="Heightmap|Tiles", meta=(ClampMin="0", ClampMax="30"))
+	UPROPERTY(EditAnywhere, Category="Tiles", meta=(ClampMin="0", ClampMax="30"))
 	int32 ZoomLevel = 12;
-	UPROPERTY(EditAnywhere, Category="Heightmap|PNG")
+	UPROPERTY(EditAnywhere, Category="PNG",
+		meta=(EditCondition="OutputType == EImagePipelineOutputType::Heightmap", ToolTip=
+			"Imagery always saves a PNG file."))
 	bool bSavePNGToFile = true;
-	UPROPERTY(EditAnywhere, Category="Heightmap|PNG",
-		meta=(EditCondition="bSavePNGToFile", EditConditionHides, ToolTip=
+	UPROPERTY(EditAnywhere, Category="PNG",
+		meta=(EditCondition="bSavePNGToFile || OutputType == EImagePipelineOutputType::Imagery", EditConditionHides,
+			ToolTip=
 			"Relative paths use the project's Saved directory."))
 	FString OutputFilePath = TEXT("Terrain/heightmap.png");
 
-	UPROPERTY(EditAnywhere, Category="Imagery")
-	bool bDownloadImagery = false;
-	UPROPERTY(EditAnywhere, Category="Imagery", meta=(EditCondition="bDownloadImagery", EditConditionHides))
-	FString ImageryTileUrlTemplate = TEXT(
-		"https://elevation3d.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}");
-	UPROPERTY(EditAnywhere, Category="Imagery",
-		meta=(EditCondition="bDownloadImagery", EditConditionHides, ClampMin="0", ClampMax="30"))
-	int32 ImageryZoomLevel = 12;
-	UPROPERTY(EditAnywhere, Category="Imagery",
-		meta=(EditCondition="bDownloadImagery", EditConditionHides, ToolTip=
-			"Relative paths use the project's Saved directory."))
-	FString ImageryOutputFilePath = TEXT("Imagery/image.png");
-
-	// Download limits apply to both pipelines.
+	// Download limits for this pipeline run.
 	UPROPERTY(EditAnywhere, Category="Download", meta=(ClampMin="1"))
 	int32 MaxConcurrentRequests = 4;
 	UPROPERTY(EditAnywhere, Category="Download", meta=(ClampMin="0"))

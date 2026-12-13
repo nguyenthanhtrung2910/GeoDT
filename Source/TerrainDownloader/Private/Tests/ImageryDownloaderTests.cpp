@@ -118,24 +118,25 @@ bool FImageryDownloaderTest::RunTest(const FString&)
     TArray<uint8> Bytes{};
     Bytes.Append(Buffer, static_cast<int32>(Length));
     if (!FFileHelper::SaveArrayToFile(Bytes, *(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")))) return false;
-    Actor->Preset = NewObject<UImagePipelinePreset>(Actor);
-    Actor->Preset->bSavePNGToFile = false;
-    Actor->Preset->bDownloadImagery = true;
-    Actor->Preset->CoordinateReferenceSystem = TEXT("EPSG:3857");
-    Actor->Preset->ZoomLevel = Actor->Preset->ImageryZoomLevel = 14;
+    Actor->HeightmapPreset = NewObject<UImagePipelinePreset>(Actor);
+    Actor->HeightmapPreset->bSavePNGToFile = false;
+    Actor->HeightmapPreset->CoordinateReferenceSystem = TEXT("EPSG:3857");
+    Actor->HeightmapPreset->ZoomLevel = 14;
     constexpr double Span = 40075016.685578488 / 16384;
     constexpr double WorldHalf = 20037508.342789244;
     const double West = -WorldHalf + 10000 * Span;
     const double North = WorldHalf - 4000 * Span;
-    Actor->Preset->Minimum = FVector2D{West + 0.25 * Span, North - 0.75 * Span};
-    Actor->Preset->Maximum = FVector2D{West + 0.75 * Span, North - 0.25 * Span};
-    Actor->Preset->TileUrlTemplate = BaseUrl + TEXT("/generator-height");
-    Actor->Preset->ImageryTileUrlTemplate = BaseUrl + TEXT("/imagery");
-    Actor->Preset->ImageryOutputFilePath = TEXT("TerrainTests/ImageryActorOutput.png");
+    Actor->HeightmapPreset->Minimum = FVector2D{West + 0.25 * Span, North - 0.75 * Span};
+    Actor->HeightmapPreset->Maximum = FVector2D{West + 0.75 * Span, North - 0.25 * Span};
+    Actor->HeightmapPreset->TileUrlTemplate = BaseUrl + TEXT("/generator-height");
+    Actor->ImageryPreset = DuplicateObject<UImagePipelinePreset>(Actor->HeightmapPreset, Actor);
+    Actor->ImageryPreset->OutputType = EImagePipelineOutputType::Imagery;
+    Actor->ImageryPreset->TileUrlTemplate = BaseUrl + TEXT("/imagery");
+    Actor->ImageryPreset->OutputFilePath = TEXT("TerrainTests/ImageryActorOutput.png");
 	Actor->GenerateLandscape();
 	TestTrue(TEXT("Download returns immediately"), Actor->bIsRunning);
-	Actor->Preset->ImageryTileUrlTemplate = TEXT("invalid://edited");
-    Actor->Preset->TileUrlTemplate = TEXT("invalid://edited-height"); // Settings are captured before work starts.
+	Actor->ImageryPreset->TileUrlTemplate = TEXT("invalid://edited");
+    Actor->HeightmapPreset->TileUrlTemplate = TEXT("invalid://edited-height"); // Settings are captured before work starts.
 	Actor->GenerateLandscape(); // Repeated clicks must not queue another job.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForImageryDownload(Actor, this));
 	return true;

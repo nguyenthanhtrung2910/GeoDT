@@ -13,7 +13,7 @@ bool FPlanTileOutputTest::RunTest(const FString&)
         .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}};
     Pipeline.Parameters.Tiles = PipelineTilesSettings;
     auto Result = Pipeline.PlanTiles({});
-    if (!TestTrue(TEXT("Planning succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+    if (!TestTrue(TEXT("Planning succeeds"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
     const auto& Tiles = Pipeline.Tiles;
     if (!TestEqual(TEXT("Four intersecting tiles"), Tiles.Num(), 4)) return false;
     for (int32 Index = 0; Index < Tiles.Num(); ++Index)
@@ -23,11 +23,11 @@ bool FPlanTileOutputTest::RunTest(const FString&)
         TestEqual(TEXT("Row-major columns"), Tile.Id.Column, 1 + Index % 2);
         TestEqual(TEXT("Row-major rows"), Tile.Id.Row, 1 + Index / 2);
     }
-    FTerrainCancellationSource Cancellation;
+    FCancellationSource Cancellation;
     Cancellation.Cancel();
     auto Cancelled = Pipeline.PlanTiles({.Cancellation = Cancellation.GetToken(), .Progress = {}});
     TestEqual(TEXT("Cancellation preserves existing tiles"), Pipeline.Tiles.Num(), 4);
-    TestTrue(TEXT("Cancelled result"), Cancelled.GetStatus() == EImagePipelineResultStatus::Cancelled);
+    TestTrue(TEXT("Cancelled result"), Cancelled.GetStatus() == EPipelineResultStatus::Cancelled);
     return true;
 }
 #endif

@@ -10,20 +10,20 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightMapResult& Heightmap, bool bTrimPadding)
+TOptional<FPipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightmapResult& Heightmap, bool bTrimPadding)
 {
 	if (!IsInGameThread())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("WrongThread"), .Message = TEXT("Landscape creation must run on the game thread.")
 		};
 	UWorld* World = GetWorld();
 	if (!World || World->WorldType != EWorldType::Editor || !World->GetCurrentLevel())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidLandscapeWorld"), .Message = TEXT("Landscape creation requires an editor world.")
 		};
 	if (Heightmap.Resolution.X < 2 || Heightmap.Resolution.Y < 2 || static_cast<int64>(Heightmap.Resolution.X) * Heightmap.Resolution.Y !=
 		Heightmap.HeightData.Num())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidHeightBuffer"),
 			.Message = TEXT("Height samples must match the heightmap dimensions, with at least two samples per axis.")
 		};
@@ -32,7 +32,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	if (!Heightmap.Bounds.IsValid()
 		|| SourceCRS.SetFromUserInput(TCHAR_TO_UTF8(*Heightmap.Bounds.CoordinateReferenceSystem)) != OGRERR_NONE
 		|| !SourceCRS.IsProjected())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidLandscapeCRS"),
 			.Message = TEXT("Landscape scaling requires source bounds in a projected CRS with linear units.")
 		};
@@ -40,7 +40,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	const double HeightRangeMeters = Heightmap.MaxElevationMeters - Heightmap.MinElevationMeters;
 	if (!FMath::IsFinite(Heightmap.MinElevationMeters) || !FMath::IsFinite(Heightmap.MaxElevationMeters)
 		|| !FMath::IsFinite(HeightRangeMeters) || HeightRangeMeters <= 0)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidHeightEncoding"),
 			.Message = TEXT("Landscape scaling requires a finite, increasing elevation range.")
 		};
@@ -52,7 +52,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 		HeightRangeMeters * 100.0 * LANDSCAPE_INV_ZSCALE / 65534.0);
 	// UInt16 samples 1..65535 span 65534 steps; zero is reserved for missing data.
 	if (Scale.ContainsNaN() || Scale.X <= 0 || Scale.Y <= 0 || Scale.Z <= 0)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidLandscapeScale"),
 			.Message = TEXT("The raster bounds and elevation range must produce finite positive Landscape scales.")
 		};
@@ -80,7 +80,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	const int64 Height = static_cast<int64>(Components.Y) * QuadsPerComponent + 1;
 	if (Components.X <= 0 || Components.Y <= 0 || Width <= 1 || Height <= 1
 		|| Width > MAX_int32 || Height > MAX_int32 || Width * Height > MAX_int32)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidLandscapeSize"),
 			.Message = TEXT("Cannot fit the heightmap into a supported Landscape layout.")
 		};
@@ -91,7 +91,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	                                                     FLandscapeImportResolution(Width, Height),
 	                                                     ELandscapeImportTransformType::ExpandCentered);
 	if (Heights.Num() != Width * Height)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("LandscapeFitFailed"),
 			.Message = TEXT("Cannot fit the height samples to the Landscape layout.")
 		};
@@ -105,7 +105,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	Parameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	ALandscape* Landscape = World->SpawnActor<ALandscape>(ALandscape::StaticClass(), FTransform::Identity, Parameters);
 	if (!Landscape)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("LandscapeSpawnFailed"), .Message = TEXT("Cannot spawn the Landscape actor.")
 		};
 	Landscape->SetActorLabel(TEXT("Terrain Landscape"));
@@ -130,7 +130,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	if (Landscape->LandscapeComponents.IsEmpty())
 	{
 		World->DestroyActor(Landscape);
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("LandscapeImportFailed"),
 			.Message = TEXT("Landscape import did not create terrain components.")
 		};

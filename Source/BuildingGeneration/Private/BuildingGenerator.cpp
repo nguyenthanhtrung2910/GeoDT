@@ -2,7 +2,7 @@
 
 #include "BuildingPipeline.h"
 #include "Building.h"
-#include "LandscapeGenerator.h"
+#include "BuildingPipelinePreset.h"
 #include "Landscape.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Components/SceneComponent.h"
@@ -14,7 +14,6 @@ ABuildingGenerator::ABuildingGenerator()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
-	OSMFile.FilePath = TEXT("C:/Users/snowmen/Downloads/building.osm");
 }
 
 bool ABuildingGenerator::ProjectRing(FBuildingSplineRing& Ring, const ALandscape& Landscape) const
@@ -23,7 +22,7 @@ bool ABuildingGenerator::ProjectRing(FBuildingSplineRing& Ring, const ALandscape
 	const FCollisionQueryParams Query{SCENE_QUERY_STAT(BuildingFootprint), true};
 	for (FVector& Point : Ring.Points)
 	{
-		const FVector Local{LandscapeGenerator->GeographicToLandscape.TransformPosition(Point)};
+		const FVector Local{Preset->GeographicToLandscape.TransformPosition(Point)};
 		const FVector Start{LandscapeTransform.TransformPosition(FVector{Local.X, Local.Y, 1024.0})};
 		const FVector End{LandscapeTransform.TransformPosition(FVector{Local.X, Local.Y, -1024.0})};
 		bool bHit = false;
@@ -52,30 +51,41 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		Status = TEXT("Building generation requires an editor world.");
 		return;
 	}
-	ALandscape* Landscape{IsValid(LandscapeGenerator) ? LandscapeGenerator->SpawnedLandscape.Get() : nullptr};
-	if (!IsValid(Landscape) || Landscape->GetWorld() != GetWorld() || LandscapeGenerator->LandscapeCRS.IsEmpty())
+	ALandscape* Landscape{TargetLandscape};
+	if (!IsValid(Preset) || !IsValid(Landscape) || Landscape->GetWorld() != GetWorld())
 	{
-		Status = TEXT("Assign a landscape generator and generate its landscape to store geographic placement.");
+		Status = TEXT("Assign a BuildingPipelinePreset and target Landscape.");
 		return;
 	}
-	if (LandscapeGenerator->bIsRunning || !FMath::IsFinite(PreviewHeightOffsetCm) || PreviewHeightOffsetCm < 0.0)
+	if (!FMath::IsFinite(PreviewHeightOffsetCm) || PreviewHeightOffsetCm < 0.0
+		|| Preset->GeographicToLandscape.ContainsNaN()
+		|| Preset->GeographicToLandscape.GetScale3D().GetAbsMin() <= SMALL_NUMBER)
 	{
-		Status = TEXT("Wait for landscape generation and use a finite, nonnegative preview offset.");
+		Status = TEXT("Use a finite placement transform with nonzero scale and a nonnegative preview offset.");
 		return;
 	}
 	FBuildingPipeline Pipeline{};
-	Pipeline.Params = FBuildingImportParams{
-		.FilePath = OSMFile.FilePath, .LayerName = LayerName, .AttributeFilter = AttributeFilter,
-		.TargetCRS = LandscapeGenerator->LandscapeCRS, .Origin = LandscapeGenerator->GeographicOrigin};
-	FBuildingPipelineResult Result{Pipeline.Run()};
-	if (!Result.IsSuccess())
+	if (const auto Error = Pipeline.Configure(*Preset); Error.IsSet())
 	{
-		Status = Result.Error->Code.ToString() + TEXT(": ") + Result.Error->Message;
+		Status = Error->Code.ToString() + TEXT(": ") + Error->Message;
 		return;
 	}
+	const auto Completion{Pipeline.Run(FBlockContext{})};
+	if (Completion.GetStatus() != EPipelineResultStatus::Success)
+	{
+		Status = Completion.GetStatus() == EPipelineResultStatus::Cancelled ? TEXT("Cancelled")
+			: Completion.GetError().Code.ToString() + TEXT(": ") + Completion.GetError().Message;
+		return;
+	}
+	if (!Pipeline.Output.IsSet())
+	{
+		Status = TEXT("Building pipeline succeeded without producing output.");
+		return;
+	}
+	TArray<FBuildingSplineFootprint>& Footprints{Pipeline.Output.GetValue()};
 	TArray<FBuildingSplineFootprint> Prepared{};
 	int32 Skipped = 0;
-	for (FBuildingSplineFootprint& Footprint : Result.Footprints)
+	for (FBuildingSplineFootprint& Footprint : Footprints)
 	{
 		bool bCovered{ProjectRing(Footprint.Exterior, *Landscape)};
 		if (bCovered)

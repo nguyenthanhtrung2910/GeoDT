@@ -20,8 +20,8 @@ bool FPlanTilesCRSTest::RunTest(const FString&)
         Reference.Parameters.Tiles = ReferenceTilesSettings;
         auto OriginalResult = Original.PlanTiles({});
         auto ConvertedResult = Reference.PlanTiles({});
-        if (!TestTrue(TEXT("Planner converts the input CRS"), OriginalResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
-        if (!TestTrue(TEXT("Already converted input succeeds"), ConvertedResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+        if (!TestTrue(TEXT("Planner converts the input CRS"), OriginalResult.GetStatus() == EPipelineResultStatus::Success)) return false;
+        if (!TestTrue(TEXT("Already converted input succeeds"), ConvertedResult.GetStatus() == EPipelineResultStatus::Success)) return false;
         const auto& Tiles = Original.Tiles;
         const auto& Expected = Reference.Tiles;
         if (TestEqual(TEXT("Same tile count for both CRSs"), Tiles.Num(), Expected.Num()))
@@ -37,7 +37,7 @@ bool FPlanTilesCRSTest::RunTest(const FString&)
         .Bounds = {.CoordinateReferenceSystem = TEXT(""), .MinX = 0, .MinY = 0, .MaxX = 1, .MaxY = 1}};
     InvalidPipeline.Parameters.Tiles = InvalidPipelineTilesSettings;
     auto Invalid = InvalidPipeline.PlanTiles({});
-    if (TestTrue(TEXT("Missing source CRS rejected"), Invalid.GetStatus() == EImagePipelineResultStatus::Failure))
+    if (TestTrue(TEXT("Missing source CRS rejected"), Invalid.GetStatus() == EPipelineResultStatus::Failure))
         TestEqual(TEXT("Conversion error propagated"), Invalid.GetError().Code, FName(TEXT("InvalidBounds")));
     return true;
 }

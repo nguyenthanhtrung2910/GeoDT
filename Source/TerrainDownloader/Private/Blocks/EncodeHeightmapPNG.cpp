@@ -24,7 +24,7 @@ FImagePipeline::FResult FImagePipeline::EncodeHeightmapPNG(const FBlockContext& 
 			.Code = TEXT("InvalidRaster"), .Message = TEXT("Height encoding requires a single-band dataset.")
 		});
 	auto Bounds = Input.GetBounds();
-	if (Bounds.GetStatus() != EImagePipelineResultStatus::Success) return FResult::Failure(Bounds.GetError());
+	if (Bounds.GetStatus() != EPipelineResultStatus::Success) return FResult::Failure(Bounds.GetError());
 	if (bSaveToFile && FilePath.IsEmpty()) return FResult::Failure({
 		.Code = TEXT("InvalidPNGPath"), .Message = TEXT("A PNG path is required.")
 	});
@@ -65,7 +65,7 @@ FImagePipeline::FResult FImagePipeline::EncodeHeightmapPNG(const FBlockContext& 
 			&& MaskBand && GDALRasterIO(MaskBand, GF_Read, 0, Row, Width, 1, Mask.GetData(), Width, 1, GDT_Byte, 0, 0)
 			== CE_None;
 	};
-	FHeightMapResult Output{};
+	FHeightmapResult Output{};
 	bool HasValidHeight = false;
 	for (int32 Row = 0; Row < Height; ++Row)
 	{

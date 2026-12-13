@@ -12,18 +12,18 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRasterBoundsTest, "GeoSim.Terrain.RasterBounds
 bool FRasterBoundsTest::RunTest(const FString&)
 {
     FRasterDataset Raster;
-    TestTrue(TEXT("Missing dataset reports error"), Raster.GetBounds().GetStatus() == EImagePipelineResultStatus::Failure);
+    TestTrue(TEXT("Missing dataset reports error"), Raster.GetBounds().GetStatus() == EPipelineResultStatus::Failure);
     GDALDatasetH Dataset = GDALCreate(GDALGetDriverByName("MEM"), "", 4, 3, 1, GDT_Float32, nullptr);
     if (!TestNotNull(TEXT("Fixture dataset"), Dataset)) return false;
     Raster = FRasterDataset{static_cast<GDALDataset*>(Dataset)};
-    TestTrue(TEXT("Missing georeference reports error"), Raster.GetBounds().GetStatus() == EImagePipelineResultStatus::Failure);
+    TestTrue(TEXT("Missing georeference reports error"), Raster.GetBounds().GetStatus() == EPipelineResultStatus::Failure);
     OGRSpatialReference CRS;
     CRS.importFromEPSG(2227);
     GDALSetSpatialRef(Dataset, &CRS);
     double Transform[6] = {100, 2, -1, 200, 0.5, -3};
     GDALSetGeoTransform(Dataset, Transform);
     auto Result = Raster.GetBounds();
-    if (!TestTrue(TEXT("Rotated raster bounds succeed"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+    if (!TestTrue(TEXT("Rotated raster bounds succeed"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
     const auto Bounds = Result.TakeOutput();
     TestEqual(TEXT("All corners contribute to minimum X"), Bounds.MinX, 97.0);
     TestEqual(TEXT("Maximum X in native CRS units"), Bounds.MaxX, 108.0);

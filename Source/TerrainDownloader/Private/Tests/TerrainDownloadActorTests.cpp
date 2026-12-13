@@ -78,18 +78,18 @@ bool FTerrainDownloadActorTest::RunTest(const FString&)
     const UFunction* Button = CancelledActor->FindFunction(GET_FUNCTION_NAME_CHECKED(ALandscapeGenerator, GenerateLandscape));
     TestTrue(TEXT("Spawn Landscape button exposed in editor"), Button && Button->GetBoolMetaData(TEXT("CallInEditor")));
     TestNull(TEXT("Separate heightmap preparation button removed"), CancelledActor->FindFunction(TEXT("DownloadPNG")));
-    CancelledActor->Preset = NewObject<UImagePipelinePreset>(CancelledActor);
-    TestTrue(TEXT("Existing actors default to bounds input"), CancelledActor->Preset->AreaInput == EImagePipelineAreaInput::Bounds);
+    CancelledActor->HeightmapPreset = NewObject<UImagePipelinePreset>(CancelledActor);
+    TestTrue(TEXT("Existing actors default to bounds input"), CancelledActor->HeightmapPreset->AreaInput == EImagePipelineAreaInput::Bounds);
     // Area input uses native CRS units and ignores inactive bounds settings.
-    CancelledActor->Preset->AreaInput = EImagePipelineAreaInput::Area;
+    CancelledActor->HeightmapPreset->AreaInput = EImagePipelineAreaInput::Area;
 
 
-    CancelledActor->Preset->CoordinateReferenceSystem = TEXT("EPSG:2227");
-    CancelledActor->Preset->Center = FVector2D(6300002, 2100002);
-    CancelledActor->Preset->HalfExtent = FVector2D(1, 1);
-    CancelledActor->Preset->Minimum = CancelledActor->Preset->Maximum = FVector2D::ZeroVector;
-    CancelledActor->Preset->TileUrlTemplate = TEXT("http://127.0.0.1:18796/slow");
-    CastChecked<UImagePipelinePreset>(CancelledActor->Preset)->bSavePNGToFile = false;
+    CancelledActor->HeightmapPreset->CoordinateReferenceSystem = TEXT("EPSG:2227");
+    CancelledActor->HeightmapPreset->Center = FVector2D(6300002, 2100002);
+    CancelledActor->HeightmapPreset->HalfExtent = FVector2D(1, 1);
+    CancelledActor->HeightmapPreset->Minimum = CancelledActor->HeightmapPreset->Maximum = FVector2D::ZeroVector;
+    CancelledActor->HeightmapPreset->TileUrlTemplate = TEXT("http://127.0.0.1:18796/slow");
+    CastChecked<UImagePipelinePreset>(CancelledActor->HeightmapPreset)->bSavePNGToFile = false;
     CancelledActor->GenerateLandscape();
     TestTrue(TEXT("Spawn button returns while preparation is queued"), CancelledActor->bIsRunning);
     CancelledActor->GenerateLandscape();
@@ -133,24 +133,24 @@ bool FTerrainDownloadActorTest::RunTest(const FString&)
 
     ALandscapeGenerator* Actor = World->SpawnActor<ALandscapeGenerator>();
     if (!TestNotNull(TEXT("Automatic spawn actor"), Actor)) return false;
-    Actor->Preset = NewObject<UImagePipelinePreset>(Actor);
+    Actor->HeightmapPreset = NewObject<UImagePipelinePreset>(Actor);
 
 
-    Actor->Preset->CoordinateReferenceSystem = TEXT("EPSG:3857");
-    Actor->Preset->ZoomLevel = 20;
+    Actor->HeightmapPreset->CoordinateReferenceSystem = TEXT("EPSG:3857");
+    Actor->HeightmapPreset->ZoomLevel = 20;
     constexpr double WorldHalf = 20037508.342789244;
     const double Span = 2 * WorldHalf / (int64(1) << 20);
-    Actor->Preset->Minimum = FVector2D(-WorldHalf + Span * 1.25, WorldHalf - Span * 1.75);
-    Actor->Preset->Maximum = FVector2D(-WorldHalf + Span * 1.75, WorldHalf - Span * 1.25);
-    Actor->Preset->TileUrlTemplate = BaseUrl + TEXT("/terrain");
-    CastChecked<UImagePipelinePreset>(Actor->Preset)->bSavePNGToFile = false;
-    Actor->Preset->OutputFilePath.Empty();
+    Actor->HeightmapPreset->Minimum = FVector2D(-WorldHalf + Span * 1.25, WorldHalf - Span * 1.75);
+    Actor->HeightmapPreset->Maximum = FVector2D(-WorldHalf + Span * 1.75, WorldHalf - Span * 1.25);
+    Actor->HeightmapPreset->TileUrlTemplate = BaseUrl + TEXT("/terrain");
+    CastChecked<UImagePipelinePreset>(Actor->HeightmapPreset)->bSavePNGToFile = false;
+    Actor->HeightmapPreset->OutputFilePath.Empty();
     Actor->GenerateLandscape();
     TestTrue(TEXT("Complete operation starts asynchronously"), Actor->bIsRunning);
     TestFalse(TEXT("Landscape is created only after preparation completes"), Actor->SpawnedLandscape.IsValid());
     // Changes in Details during preparation must not alter the captured request.
-    Actor->Preset->TileUrlTemplate = TEXT("invalid://changed");
-    CastChecked<UImagePipelinePreset>(Actor->Preset)->bSavePNGToFile = true;
+    Actor->HeightmapPreset->TileUrlTemplate = TEXT("invalid://changed");
+    CastChecked<UImagePipelinePreset>(Actor->HeightmapPreset)->bSavePNGToFile = true;
     Actor->GenerateLandscape();
     ADD_LATENT_AUTOMATION_COMMAND(FWaitForTerrainActor(World, Actor, this, true, FixturePath));
     return true;

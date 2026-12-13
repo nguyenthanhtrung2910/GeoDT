@@ -19,53 +19,28 @@ FImagePipeline::FResult FImagePipeline::Run(const FBlockContext& Context)
 	{
 		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 		if (auto Result = (this->*Stages[Index])(MakePipelineBlockContext(Context, Index, UE_ARRAY_COUNT(Stages)));
-			Result.GetStatus() != EImagePipelineResultStatus::Success)
+			Result.GetStatus() != EPipelineResultStatus::Success)
 			return Result;
 	}
 	return Context.Cancellation.IsCancellationRequested() ? FResult::Cancelled() : FResult::Success();
 }
 
-FBlockContext MakePipelineBlockContext(const FBlockContext& Context, int32 Index, int32 Count)
+TOptional<FPipelineError> FImagePipeline::Configure(const UDataAsset& Asset)
 {
-	const auto Callback = FTerrainProgressCallback::CreateLambda(
-		[Progress = Context.Progress, Index, Count](double Fraction, const FString& Message)
-		{
-			Progress.Report((Index + Fraction) / Count, Message);
-		});
-	return {.Cancellation = Context.Cancellation, .Progress = FStageProgressReporter{Callback, 0, 1}};
-}
-
-void FImagePipeline::AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion)
-{
-	check(IsInGameThread());
-	const auto Pipeline = AsShared();
-	Async(EAsyncExecution::ThreadPool, [Pipeline, Context, Completion = MoveTemp(Completion)]() mutable
-	{
-		auto Result = Pipeline->Run(Context);
-		Async(EAsyncExecution::TaskGraphMainTick,
-		      [Pipeline, Result = MoveTemp(Result), Cancellation = Context.Cancellation, Completion =
-			      MoveTemp(Completion)]() mutable
-		      {
-			      check(IsInGameThread());
-			      if (Cancellation.IsCancellationRequested() && Result.GetStatus() ==
-				      EImagePipelineResultStatus::Success)
-				      Result = FResult::Cancelled();
-			      if (Completion) Completion(Result);
-		      });
-	});
-}
-
-void FImagePipeline::Configure(const UImagePipelinePreset& Preset, const bool bImagery)
-{
+    const auto* ImagePreset = Cast<UImagePipelinePreset>(&Asset);
+    if (!ImagePreset)
+        return FPipelineError{.Code = TEXT("InvalidPresetType"), .Message = TEXT("Expected an ImagePipelinePreset asset.")};
+    const UImagePipelinePreset& Preset = *ImagePreset;
 	const auto ResolvePath = [](const FString& Path)
 	{
 		return FPaths::IsRelative(Path) ? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Path) : Path;
 	};
+	const bool bImagery = Preset.OutputType == EImagePipelineOutputType::Imagery;
 	const FGeoBounds Bounds{Preset.GetBounds()};
 	Parameters = FImagePipelineParams{
-		.Tiles = {.Level = bImagery ? Preset.ImageryZoomLevel : Preset.ZoomLevel, .Bounds = Bounds},
+		.Tiles = {.Level = Preset.ZoomLevel, .Bounds = Bounds},
 		.Download = {
-			.ServiceUrl = bImagery ? Preset.ImageryTileUrlTemplate : Preset.TileUrlTemplate,
+			.ServiceUrl = Preset.TileUrlTemplate,
 			.MaxConcurrentRequests = Preset.MaxConcurrentRequests, .MaxRetries = Preset.MaxRetries,
 			.TimeoutSeconds = Preset.TimeoutSeconds,
 			.MaxResidentBytes = static_cast<int64>(Preset.MaxDownloadedMiB) * 1024 * 1024
@@ -75,8 +50,9 @@ void FImagePipeline::Configure(const UImagePipelinePreset& Preset, const bool bI
 		.Crop = {.Bounds = Bounds},
 		.PNG = {
 			.bSaveToFile = bImagery || Preset.bSavePNGToFile,
-			.FilePath = ResolvePath(bImagery ? Preset.ImageryOutputFilePath : Preset.OutputFilePath)
+			.FilePath = ResolvePath(Preset.OutputFilePath)
 		},
 		.bImagery = bImagery
 	};
+    return {};
 }

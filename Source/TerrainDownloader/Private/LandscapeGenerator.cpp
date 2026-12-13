@@ -17,39 +17,49 @@ void ALandscapeGenerator::GenerateLandscape()
 	check(IsInGameThread());
 	if (bIsRunning)
 		return;
-	if (!Preset)
-	{
-		Status = TEXT("Assign an ImagePipelinePreset first.");
-		return;
-	}
-	const FGeoBounds Bounds{Preset->GetBounds()};
-	if (!Bounds.IsValid() || Preset->TileUrlTemplate.IsEmpty() || (Preset->bSavePNGToFile && Preset->OutputFilePath.
-			IsEmpty())
-		|| Preset->ZoomLevel < 0 || Preset->ZoomLevel > 30 || Preset->MaxConcurrentRequests <= 0 || Preset->MaxRetries <
-		0
-		|| !FMath::IsFinite(Preset->TimeoutSeconds) || Preset->TimeoutSeconds <= 0 || Preset->MaxDownloadedMiB <= 0)
-	{
-		Status = TEXT("Invalid bounds, heightmap or download settings.");
-		return;
-	}
-	if (Preset->bDownloadImagery && (Preset->ImageryTileUrlTemplate.IsEmpty() || Preset->ImageryOutputFilePath.IsEmpty()
-		|| Preset->ImageryZoomLevel < 0 || Preset->ImageryZoomLevel > 30))
-	{
-		Status = TEXT("Invalid imagery settings.");
-		return;
-	}
-	const bool bSave = Preset->bSavePNGToFile;
+    if (!HeightmapPreset || HeightmapPreset->OutputType != EImagePipelineOutputType::Heightmap)
+    {
+        Status = TEXT("Assign a preset with Heightmap output.");
+        return;
+    }
+    if (ImageryPreset && ImageryPreset->OutputType != EImagePipelineOutputType::Imagery)
+    {
+        Status = TEXT("The optional imagery preset must use Imagery output.");
+        return;
+    }
+    const auto IsValidPreset = [](const UImagePipelinePreset& Settings)
+    {
+        return Settings.GetBounds().IsValid() && !Settings.TileUrlTemplate.IsEmpty()
+            && (!(Settings.bSavePNGToFile || Settings.OutputType == EImagePipelineOutputType::Imagery) || !Settings.OutputFilePath.IsEmpty())
+            && Settings.ZoomLevel >= 0 && Settings.ZoomLevel <= 30 && Settings.MaxConcurrentRequests > 0
+            && Settings.MaxRetries >= 0 && FMath::IsFinite(Settings.TimeoutSeconds) && Settings.TimeoutSeconds > 0
+            && Settings.MaxDownloadedMiB > 0;
+    };
+    if (!IsValidPreset(*HeightmapPreset) || (ImageryPreset && !IsValidPreset(*ImageryPreset)))
+    {
+        Status = TEXT("Invalid pipeline preset: check bounds, URL, output path and download limits.");
+        return;
+    }
+	const bool bSave = HeightmapPreset->bSavePNGToFile;
 	const auto HeightPipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
-	HeightPipeline->Configure(*Preset, false);
-	const FString HeightPath = FPaths::IsRelative(Preset->OutputFilePath)
+	if (auto Error = HeightPipeline->Configure(*HeightmapPreset); Error.IsSet())
+    {
+        FinishRun(EPipelineResultStatus::Failure, &Error.GetValue());
+        return;
+    }
+	const FString HeightPath = FPaths::IsRelative(HeightmapPreset->OutputFilePath)
 		                           ? FPaths::ConvertRelativePathToFull(
-			                           FPaths::ProjectSavedDir() / Preset->OutputFilePath)
-		                           : Preset->OutputFilePath;
+			                           FPaths::ProjectSavedDir() / HeightmapPreset->OutputFilePath)
+		                           : HeightmapPreset->OutputFilePath;
 	TSharedPtr<FImagePipeline, ESPMode::ThreadSafe> ImagePipeline;
-	if (Preset->bDownloadImagery)
+	if (ImageryPreset)
 	{
 		ImagePipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
-		ImagePipeline->Configure(*Preset, true);
+		if (auto Error = ImagePipeline->Configure(*ImageryPreset); Error.IsSet())
+        {
+            FinishRun(EPipelineResultStatus::Failure, &Error.GetValue());
+            return;
+        }
 	}
 	const int32 StageCount = ImagePipeline ? 15 : 8;
 	const bool bTrim = bTrimLandscapePadding;
@@ -65,7 +75,7 @@ void ALandscapeGenerator::GenerateLandscape()
 	ActiveCancellation.Emplace();
 	const auto Cancellation = ActiveCancellation->GetToken();
 	const TWeakObjectPtr<ALandscapeGenerator> WeakThis{this};
-	const auto OnProgress = FTerrainProgressCallback::CreateLambda(
+	const auto OnProgress = FProgressCallback::CreateLambda(
 		[WeakThis](const double Fraction, const FString& Message)
 		{
 			if (auto* Actor = WeakThis.Get(); Actor && Actor->bIsRunning && !Actor->IsActorBeingDestroyed())
@@ -74,7 +84,7 @@ void ALandscapeGenerator::GenerateLandscape()
 				Actor->Status = Message;
 			}
 		});
-	const auto HeightProgress = FTerrainProgressCallback::CreateLambda(
+	const auto HeightProgress = FProgressCallback::CreateLambda(
 		[OnProgress, StageCount](const double Fraction, const FString& Message)
 		{
 			OnProgress.ExecuteIfBound(Fraction * 7.0 / StageCount, Message);
@@ -82,15 +92,15 @@ void ALandscapeGenerator::GenerateLandscape()
 	HeightPipeline->AsyncRun({.Cancellation = Cancellation, .Progress = FStageProgressReporter{HeightProgress, 0, 1}},
 	                         [WeakThis, Cancellation, bTrim, bSave, HeightPath, StageCount, OnProgress, ImagePipeline,
 		                         HeightPipeline](
-		                         FImagePipeline::FResult& Result)
+		                         const FImagePipeline::FResult& Result)
 	                         {
 		                         check(IsInGameThread());
 		                         auto* Actor = WeakThis.Get();
 		                         if (!Actor || Actor->IsActorBeingDestroyed()) return;
-		                         if (Result.GetStatus() != EImagePipelineResultStatus::Success)
+		                         if (Result.GetStatus() != EPipelineResultStatus::Success)
 		                         {
 			                         Actor->FinishRun(Result.GetStatus(),
-			                                          Result.GetStatus() == EImagePipelineResultStatus::Failure
+			                                          Result.GetStatus() == EPipelineResultStatus::Failure
 				                                          ? &Result.GetError()
 				                                          : nullptr);
 			                         return;
@@ -99,12 +109,12 @@ void ALandscapeGenerator::GenerateLandscape()
 		                         HeightPipeline->Heightmap.Reset();
 		                         if (Cancellation.IsCancellationRequested())
 		                         {
-			                         Actor->FinishRun(EImagePipelineResultStatus::Cancelled);
+			                         Actor->FinishRun(EPipelineResultStatus::Cancelled);
 			                         return;
 		                         }
 		                         if (auto Error = Actor->SpawnLandscape(Heightmap, bTrim); Error.IsSet())
 		                         {
-			                         Actor->FinishRun(EImagePipelineResultStatus::Failure, &Error.GetValue());
+			                         Actor->FinishRun(EPipelineResultStatus::Failure, &Error.GetValue());
 			                         return;
 		                         }
 		                         OnProgress.ExecuteIfBound(8.0 / StageCount,
@@ -113,11 +123,11 @@ void ALandscapeGenerator::GenerateLandscape()
 		                         Actor->Status = TEXT("Created Landscape");
 		                         if (!ImagePipeline)
 		                         {
-			                         Actor->FinishRun(EImagePipelineResultStatus::Success);
+			                         Actor->FinishRun(EPipelineResultStatus::Success);
 			                         return;
 		                         }
 		                         Actor->Status = TEXT("Created Landscape; downloading imagery");
-		                         const auto ImageProgress = FTerrainProgressCallback::CreateLambda(
+		                         const auto ImageProgress = FProgressCallback::CreateLambda(
 			                         [OnProgress](const double Fraction, const FString& Message)
 			                         {
 				                         OnProgress.ExecuteIfBound((8.0 + Fraction * 7.0) / 15.0, Message);
@@ -127,14 +137,14 @@ void ALandscapeGenerator::GenerateLandscape()
 			                                                 .Progress = FStageProgressReporter{ImageProgress, 0, 1}
 		                                                 },
 		                                                 [WeakThis, ImagePipeline, HeightmapSize = Heightmap.Resolution, LandscapeSize = Actor->Resolution](
-			                                                 FImagePipeline::FResult& ImageResult)
+			                                                 const FImagePipeline::FResult& ImageResult)
 		                                                 {
 			                                                 check(IsInGameThread());
 			                                                 auto* Generator = WeakThis.Get();
 			                                                 if (!Generator || Generator->IsActorBeingDestroyed())
 				                                                 return;
 			                                                 if (ImageResult.GetStatus() ==
-				                                                 EImagePipelineResultStatus::Success)
+				                                                 EPipelineResultStatus::Success)
 			                                                 {
 				                                                 const auto Image = MoveTemp(
 					                                                 ImagePipeline->Imagery.GetValue());
@@ -148,7 +158,7 @@ void ALandscapeGenerator::GenerateLandscape()
 					                                                 LandscapeSize); Error.IsSet())
 				                                                 {
 					                                                 Generator->FinishRun(
-						                                                 EImagePipelineResultStatus::Failure,
+						                                                 EPipelineResultStatus::Failure,
 						                                                 &Error.GetValue());
 					                                                 return;
 				                                                 }
@@ -159,19 +169,19 @@ void ALandscapeGenerator::GenerateLandscape()
 			                                                 Generator->FinishRun(
 				                                                 ImageResult.GetStatus(),
 				                                                 ImageResult.GetStatus() ==
-				                                                 EImagePipelineResultStatus::Failure
+				                                                 EPipelineResultStatus::Failure
 					                                                 ? &ImageResult.GetError()
 					                                                 : nullptr);
 		                                                 });
 	                         });
 }
 
-void ALandscapeGenerator::FinishRun(const EImagePipelineResultStatus ResultStatus, const FImagePipelineError* Error)
+void ALandscapeGenerator::FinishRun(const EPipelineResultStatus ResultStatus, const FPipelineError* Error)
 {
 	ActiveCancellation.Reset();
 	bIsRunning = false;
-	if (ResultStatus == EImagePipelineResultStatus::Success) Progress = 1;
-	else if (ResultStatus == EImagePipelineResultStatus::Cancelled) Status = TEXT("Cancelled");
+	if (ResultStatus == EPipelineResultStatus::Success) Progress = 1;
+	else if (ResultStatus == EPipelineResultStatus::Cancelled) Status = TEXT("Cancelled");
 	else if (Error)
 	{
 		Status = Error->Code.ToString() + TEXT(": ") + Error->Message;

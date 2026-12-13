@@ -26,7 +26,7 @@ bool FAsyncRunPipelineTest::RunTest(const FString&)
                     ++State->Callbacks;
                     TestTrue(TEXT("Completion runs on game thread"), IsInGameThread());
                     TestTrue(TEXT("Pipeline retained until completion"), WeakPipeline.IsValid());
-                    TestTrue(TEXT("Expected status"), Result.GetStatus() == (bCancel ? EImagePipelineResultStatus::Cancelled : EImagePipelineResultStatus::Failure));
+                    TestTrue(TEXT("Expected status"), Result.GetStatus() == (bCancel ? EPipelineResultStatus::Cancelled : EPipelineResultStatus::Failure));
                     if (!bCancel) TestEqual(TEXT("Stage error propagated"), Result.GetError().Code, FName{TEXT("InvalidTileSettings")});
                 });
             TestEqual(TEXT("Completion deferred until next tick"), State->Callbacks, 0);

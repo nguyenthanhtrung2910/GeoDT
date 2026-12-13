@@ -36,14 +36,14 @@ bool FCropRasterTest::RunTest(const FString&)
 		FImagePipeline Pipeline{};
         auto& Tiles = Pipeline.Tiles;
 		auto Source = MakeMosaic(Pipeline, Full);
-		if (!TestTrue(TEXT("Fixture mosaic"), Source.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Fixture mosaic"), Source.GetStatus() == EPipelineResultStatus::Success)) return false;
 		FCropParams Settings{.Bounds = {Full.CoordinateReferenceSystem, Full.MinX + 1, Full.MinY + 1, Full.MaxX - 1, Full.MaxY - 1}};
 		auto& Mosaic = Pipeline.Mosaic;
 		FCropParams PipelineCropSettings = Settings;
         auto Result = [&]() { Pipeline.Parameters.Crop = PipelineCropSettings; return Pipeline.CropRaster({}); }();
 		Mosaic.Close();
 		Tiles.Empty(); // The independent crop must remain readable after VRT and sources close.
-		if (!TestTrue(TEXT("Crop succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Crop succeeds"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
 		auto& Crop = Pipeline.Cropped;
 		const auto ActualBounds = Crop.GetBounds().TakeOutput();
 		TestEqual(TEXT("Independent MEM driver"), FString(UTF8_TO_TCHAR(GDALGetDriverShortName(GDALGetDatasetDriver(Crop.GetDataset())))), FString(TEXT("MEM")));
@@ -64,12 +64,12 @@ bool FCropRasterTest::RunTest(const FString&)
 	}
 	FImagePipeline GeographicPipeline{};
 	auto Source = MakeMosaic(GeographicPipeline, {TEXT("EPSG:3857"), 0, 0, 4, 4});
-	if (Source.GetStatus() != EImagePipelineResultStatus::Success) return false;
+	if (Source.GetStatus() != EPipelineResultStatus::Success) return false;
 	FCropParams Geographic{.Bounds = {TEXT("EPSG:4326"), 0.00001, 0.00001, 0.00002, 0.00002}};
 	auto& Mosaic = GeographicPipeline.Mosaic;
 	FCropParams GeographicPipelineCropSettings = Geographic;
     auto GeographicCrop = [&]() { GeographicPipeline.Parameters.Crop = GeographicPipelineCropSettings; return GeographicPipeline.CropRaster({}); }();
-	if (TestTrue(TEXT("Different input CRS is converted by GDAL"), GeographicCrop.GetStatus() == EImagePipelineResultStatus::Success))
+	if (TestTrue(TEXT("Different input CRS is converted by GDAL"), GeographicCrop.GetStatus() == EPipelineResultStatus::Success))
 	{
 		auto& Crop = GeographicPipeline.Cropped;
 		const auto ActualBounds = Crop.GetBounds().TakeOutput();
@@ -91,18 +91,18 @@ bool FCropRasterTest::RunTest(const FString&)
 	}
 	FCropParams Equivalent{.Bounds = {UTF8_TO_TCHAR(GDALGetProjectionRef(Mosaic.GetDataset())), 1, 1, 3, 3}};
 	GeographicPipelineCropSettings = Equivalent;
-	TestTrue(TEXT("Equivalent WKT and EPSG CRS accepted"), [&]() { GeographicPipeline.Parameters.Crop = GeographicPipelineCropSettings; return GeographicPipeline.CropRaster({}); }().GetStatus() == EImagePipelineResultStatus::Success);
+	TestTrue(TEXT("Equivalent WKT and EPSG CRS accepted"), [&]() { GeographicPipeline.Parameters.Crop = GeographicPipelineCropSettings; return GeographicPipeline.CropRaster({}); }().GetStatus() == EPipelineResultStatus::Success);
 	FImagePipeline OutsidePipeline{};
 	auto OutsideSource = MakeMosaic(OutsidePipeline, {TEXT("EPSG:3857"), 0, 0, 4, 4});
-	if (OutsideSource.GetStatus() != EImagePipelineResultStatus::Success) return false;
+	if (OutsideSource.GetStatus() != EPipelineResultStatus::Success) return false;
 	FCropParams OutsidePipelineCropSettings = {.Bounds = {TEXT("EPSG:3857"), 5, 5, 6, 6}};
-	TestTrue(TEXT("Non-overlapping request fails"), [&]() { OutsidePipeline.Parameters.Crop = OutsidePipelineCropSettings; return OutsidePipeline.CropRaster({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Non-overlapping request fails"), [&]() { OutsidePipeline.Parameters.Crop = OutsidePipelineCropSettings; return OutsidePipeline.CropRaster({}); }().GetStatus() == EPipelineResultStatus::Failure);
 	FImagePipeline MissingPipeline{};
     FCropParams MissingPipelineCropSettings = Geographic;
-	TestTrue(TEXT("Missing mosaic rejected"), [&]() { MissingPipeline.Parameters.Crop = MissingPipelineCropSettings; return MissingPipeline.CropRaster({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
-	FTerrainCancellationSource Cancellation;
+	TestTrue(TEXT("Missing mosaic rejected"), [&]() { MissingPipeline.Parameters.Crop = MissingPipelineCropSettings; return MissingPipeline.CropRaster({}); }().GetStatus() == EPipelineResultStatus::Failure);
+	FCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), [&]() { MissingPipeline.Parameters.Crop = MissingPipelineCropSettings; return MissingPipeline.CropRaster({Cancellation.GetToken(), {}}); }().GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), [&]() { MissingPipeline.Parameters.Crop = MissingPipelineCropSettings; return MissingPipeline.CropRaster({Cancellation.GetToken(), {}}); }().GetStatus() == EPipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

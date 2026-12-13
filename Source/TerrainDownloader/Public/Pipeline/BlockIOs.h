@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GDALDataset.h"
-#include "Pipeline/ImagePipelineResult.h"
+#include "PipelineResult.h"
 
 // Axis-aligned rectangle in the supplied CRS (for example, an EPSG identifier or WKT).
 // Use X/Y order: longitude/latitude for geographic CRSs, easting/northing for projected CRSs.
@@ -20,7 +20,7 @@ struct FGeoBounds
 	TERRAINDOWNLOADER_API bool IsValid() const;
 	// Converts this envelope to the target CRS's native units. Failure leaves every attribute unchanged.
 	// Curved edges are sampled; bounds that wrap across the antimeridian must be split separately.
-	TERRAINDOWNLOADER_API TOptional<FImagePipelineError> ConvertToCRS(const FString& TargetCRS);
+	TERRAINDOWNLOADER_API TOptional<FPipelineError> ConvertToCRS(const FString& TargetCRS);
 };
 
 // Axis-aligned bounds in the supplied CRS, using the same X/Y order and units as FGeoArea.
@@ -57,7 +57,7 @@ struct TERRAINDOWNLOADER_API FRasterDataset : public FGDALDataset
 	FRasterDataset(FRasterDataset&& Other) noexcept = default;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept = default;
 
-	TImagePipelineResult<FGeoBounds> GetBounds() const;
+	TPipelineResult<FGeoBounds> GetBounds() const;
 	bool CopyAreaOrPoint(const FRasterDataset& Source) const;
 
 	bool SetPointSamples();
@@ -86,7 +86,7 @@ struct FImageryResult
 	FIntPoint Resolution{};
 };
 
-struct FHeightMapResult
+struct FHeightmapResult
 {
 	// Uncompressed UInt16 samples in row-major order, starting at the top-left.
 	// Valid heights use 1..65535; zero is missing data. Ready for a Landscape stage.

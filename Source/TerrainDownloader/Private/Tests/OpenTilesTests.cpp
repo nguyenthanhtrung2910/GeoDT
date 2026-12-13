@@ -49,10 +49,10 @@ bool FOpenTilesTest::RunTest(const FString&)
 		Neighbor.Id = {2, 2, 1};
 		Neighbor.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
 		auto Result = InputPipeline.OpenTiles({});
-		if (!TestTrue(TEXT("Decode into MEM succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Decode into MEM succeeds"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
 		TestTrue(TEXT("Opening releases decoded bytes"), Input[0].DownloadedBytes.IsEmpty());
         TestTrue(TEXT("Opening leaves CRS unset"), FString(UTF8_TO_TCHAR(GDALGetProjectionRef(Input[0].Raster.GetDataset()))).IsEmpty());
-        if (!TestTrue(TEXT("Separate georeferencing succeeds"), [&]() { InputPipeline.Parameters.Georeference = FGeoreferenceParams{}; return InputPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Success)) return false;
+        if (!TestTrue(TEXT("Separate georeferencing succeeds"), [&]() { InputPipeline.Parameters.Georeference = FGeoreferenceParams{}; return InputPipeline.GeoreferenceTiles({}); }().GetStatus() == EPipelineResultStatus::Success)) return false;
 		auto& Tiles = Input;
 		GDALDatasetH Dataset = Tiles[0].Raster.GetDataset();
 		TestNotNull(TEXT("Tile owns dataset"), Dataset);
@@ -77,7 +77,7 @@ bool FOpenTilesTest::RunTest(const FString&)
 		double Transform[6], NeighborTransform[6];
 		TestTrue(TEXT("Geotransform set"), GDALGetGeoTransform(Dataset, Transform) == CE_None);
 		auto BoundsResult = Tiles[0].Raster.GetBounds();
-		if (TestTrue(TEXT("Opened tile exposes dataset bounds"), BoundsResult.GetStatus() == EImagePipelineResultStatus::Success))
+		if (TestTrue(TEXT("Opened tile exposes dataset bounds"), BoundsResult.GetStatus() == EPipelineResultStatus::Success))
 		{
 			const auto Bounds = BoundsResult.TakeOutput();
 			TestEqual(TEXT("Bounds use outer pixel corner"), Bounds.MinX, Transform[0]);
@@ -118,9 +118,9 @@ bool FOpenTilesTest::RunTest(const FString&)
 		Tile.Id = {.Level = 2, .Column = 1, .Row = 1};
 		Tile.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
 		auto Result = InputPipeline.OpenTiles({});
-		if (!TestTrue(TEXT("Auto-detect image bytes"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Auto-detect image bytes"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
 		FGeoreferenceParams InputPipelineGeoreferenceSettings = FGeoreferenceParams{.PixelLayout = ETilePixelLayout::ImagePixels};
-		if (!TestTrue(TEXT("Image georeferencing"), [&]() { InputPipeline.Parameters.Georeference = InputPipelineGeoreferenceSettings; return InputPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Image georeferencing"), [&]() { InputPipeline.Parameters.Georeference = InputPipelineGeoreferenceSettings; return InputPipeline.GeoreferenceTiles({}); }().GetStatus() == EPipelineResultStatus::Success)) return false;
 		auto& Tiles = Input;
 		GDALDatasetH Dataset = Tiles[0].Raster.GetDataset();
 		TestTrue(TEXT("Image is writable"), GDALGetAccess(Dataset) == GA_Update);
@@ -145,7 +145,7 @@ bool FOpenTilesTest::RunTest(const FString&)
 		TestEqual(TEXT("Image pixel height"), Transform[5], -Span / 8);
 		TestEqual(TEXT("Area metadata"), FString(UTF8_TO_TCHAR(GDALGetMetadataItem(Dataset, "AREA_OR_POINT", nullptr))), FString(TEXT("Area")));
 		auto Bounds = Tiles[0].Raster.GetBounds();
-		if (!TestTrue(TEXT("Image bounds"), Bounds.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Image bounds"), Bounds.GetStatus() == EPipelineResultStatus::Success)) return false;
 		const auto Footprint = Bounds.TakeOutput();
 		TestEqual(TEXT("No east half-pixel margin"), Footprint.MaxX, 0.0);
 		TestEqual(TEXT("No south half-pixel margin"), Footprint.MinY, 0.0);
@@ -162,9 +162,9 @@ bool FOpenTilesTest::RunTest(const FString&)
 				Bytes.DownloadedBytes.Append(Buffer, static_cast<int32>(Length));
 			}
 			auto Opened = AdjacentPipeline.OpenTiles({});
-			if (!TestTrue(TEXT("Open zoom 14 tiles"), Opened.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+			if (!TestTrue(TEXT("Open zoom 14 tiles"), Opened.GetStatus() == EPipelineResultStatus::Success)) return false;
 			FGeoreferenceParams AdjacentPipelineGeoreferenceSettings = FGeoreferenceParams{.PixelLayout = Layout};
-			if (!TestTrue(TEXT("Georeference zoom 14"), [&]() { AdjacentPipeline.Parameters.Georeference = AdjacentPipelineGeoreferenceSettings; return AdjacentPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Success)) return false;
+			if (!TestTrue(TEXT("Georeference zoom 14"), [&]() { AdjacentPipeline.Parameters.Georeference = AdjacentPipelineGeoreferenceSettings; return AdjacentPipeline.GeoreferenceTiles({}); }().GetStatus() == EPipelineResultStatus::Success)) return false;
 			auto& Rasters = Adjacent;
 			double First[6]{}, Second[6]{};
 			GDALGetGeoTransform(Rasters[0].Raster.GetDataset(), First);
@@ -175,16 +175,16 @@ bool FOpenTilesTest::RunTest(const FString&)
 			TestEqual(TEXT("Pixel size derives directly from zoom span"), First[1], TileSpan / (Layout == ETilePixelLayout::ImagePixels ? 8 : 7));
 			FBuildMosaicParams AdjacentPipelineMosaicSettings = FBuildMosaicParams{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource};
 			auto Merged = [&]() { AdjacentPipeline.Parameters.Mosaic = AdjacentPipelineMosaicSettings; return AdjacentPipeline.BuildMosaic({}); }();
-			TestTrue(TEXT("Strict mosaic accepts adjacent zoom 14 tiles"), Merged.GetStatus() == EImagePipelineResultStatus::Success);
+			TestTrue(TEXT("Strict mosaic accepts adjacent zoom 14 tiles"), Merged.GetStatus() == EPipelineResultStatus::Success);
 		}
 	}
 	FImagePipeline EmptyBytesPipeline{};
     auto& EmptyBytes = EmptyBytesPipeline.Tiles;
 	EmptyBytes.Emplace();
-	TestTrue(TEXT("Empty payload rejected"), EmptyBytesPipeline.OpenTiles({}).GetStatus() == EImagePipelineResultStatus::Failure);
-	FTerrainCancellationSource Cancellation;
+	TestTrue(TEXT("Empty payload rejected"), EmptyBytesPipeline.OpenTiles({}).GetStatus() == EPipelineResultStatus::Failure);
+	FCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), EmptyBytesPipeline.OpenTiles({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), EmptyBytesPipeline.OpenTiles({Cancellation.GetToken(), {}}).GetStatus() == EPipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

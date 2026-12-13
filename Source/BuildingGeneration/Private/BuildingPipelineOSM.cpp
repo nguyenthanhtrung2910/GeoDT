@@ -27,12 +27,12 @@ void FBuildingPipeline::ClosePreparedDataset()
 	}
 }
 
-TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& DatasetPath)
+TOptional<FPipelineError> FBuildingPipeline::PrepareOSM(FString& DatasetPath)
 {
 	if (!FPaths::GetExtension(DatasetPath).Equals(TEXT("osm"), ESearchCase::IgnoreCase)) return {};
 	FString XML{};
 	if (!FFileHelper::LoadFileToString(XML, *DatasetPath))
-		return FBuildingPipelineError{.Code = TEXT("OSMReadFailed"), .Message = TEXT("Cannot read the OSM file.")};
+		return FPipelineError{.Code = TEXT("OSMReadFailed"), .Message = TEXT("Cannot read the OSM file.")};
 	const std::unique_ptr<CPLXMLNode, decltype(&CPLDestroyXMLNode)> Tree{
 		CPLParseXMLString(TCHAR_TO_UTF8(*XML)), &CPLDestroyXMLNode
 	};
@@ -40,7 +40,7 @@ TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& Dataset
 	while (Root && (Root->eType != CXT_Element || FCStringAnsi::Strcmp(Root->pszValue, "osm") != 0))
 		Root = Root->psNext;
 	if (!Root)
-		return FBuildingPipelineError{.Code = TEXT("InvalidOSM"), .Message = TEXT("Expected an OSM XML root.")};
+		return FPipelineError{.Code = TEXT("InvalidOSM"), .Message = TEXT("Expected an OSM XML root.")};
 	TMap<int64, CPLXMLNode*> Nodes{};
 	TArray<CPLXMLNode*> Ways{}, Relations{};
 	for (CPLXMLNode* Child = Root->psChild; Child; Child = Child->psNext)
@@ -66,14 +66,14 @@ TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& Dataset
 				if (Lat && Lon && (FCStringAnsi::Atod(Lat) != FCStringAnsi::Atod(
 						CPLGetXMLValue(*Existing, "lat", "nan"))
 					|| FCStringAnsi::Atod(Lon) != FCStringAnsi::Atod(CPLGetXMLValue(*Existing, "lon", "nan"))))
-					return FBuildingPipelineError{
+					return FPipelineError{
 						.Code = TEXT("ConflictingOSMNode"),
 						.Message = TEXT("Conflicting coordinates for a shared OSM node.")
 					};
 				continue;
 			}
 			if (!Lat || !Lon)
-				return FBuildingPipelineError{
+				return FPipelineError{
 					.Code = TEXT("MissingOSMNode"),
 					.Message = TEXT(
 						"A way references a missing node without inline coordinates. Export its referenced nodes too.")
@@ -82,7 +82,7 @@ TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& Dataset
 			if (!LexTryParseString(Latitude, UTF8_TO_TCHAR(Lat)) || !LexTryParseString(Longitude, UTF8_TO_TCHAR(Lon))
 				|| !FMath::IsFinite(Latitude) || !FMath::IsFinite(Longitude)
 				|| FMath::Abs(Latitude) > 90.0 || FMath::Abs(Longitude) > 180.0)
-				return FBuildingPipelineError{
+				return FPipelineError{
 					.Code = TEXT("InvalidOSMCoordinate"), .Message = TEXT("An inline node coordinate is invalid.")
 				};
 			CPLXMLNode* Node{CPLCreateXMLNode(Root, CXT_Element, "node")};
@@ -116,7 +116,7 @@ TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& Dataset
 	if (!File || !Serialized)
 	{
 		if (File) VSIFCloseL(File);
-		return FBuildingPipelineError{
+		return FPipelineError{
 			.Code = TEXT("OSMNormalizationFailed"), .Message = TEXT("Cannot prepare normalized OSM XML.")
 		};
 	}
@@ -124,7 +124,7 @@ TOptional<FBuildingPipelineError> FBuildingPipeline::PrepareOSM(FString& Dataset
 	const bool bWritten{VSIFWriteL(Serialized, 1, Length, File) == Length};
 	const int CloseResult{VSIFCloseL(File)};
 	if (!bWritten || CloseResult != 0)
-		return FBuildingPipelineError{
+		return FPipelineError{
 			.Code = TEXT("OSMNormalizationFailed"), .Message = TEXT("Cannot write normalized OSM XML.")
 		};
 	DatasetPath = PreparedOSMPath;

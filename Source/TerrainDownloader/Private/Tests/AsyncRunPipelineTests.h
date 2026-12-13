@@ -7,7 +7,7 @@ struct FPipelineTestState
 {
     TAtomic<bool> RanOnWorker{false};
     int32 Callbacks = 0;
-    FTerrainCancellationSource Cancellation;
+    FCancellationSource Cancellation;
 };
 class FWaitForPipelineCompletion : public IAutomationLatentCommand
 {

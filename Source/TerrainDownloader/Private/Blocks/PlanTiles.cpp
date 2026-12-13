@@ -9,11 +9,11 @@ namespace
 	constexpr double WorldHalf = 20037508.342789244;
 }
 
-TImagePipelineResult<void> FImagePipeline::PlanTiles(const FBlockContext& Context)
+TPipelineResult<void> FImagePipeline::PlanTiles(const FBlockContext& Context)
 {
     // PlanTiles stage: settings are owned by this pipeline.
     const auto& Params = Parameters.Tiles;
-	using FResult = TImagePipelineResult<void>;
+	using FResult = TPipelineResult<void>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Params.Level < 0 || Params.Level > 30)
 		return FResult::Failure({
@@ -25,7 +25,7 @@ TImagePipelineResult<void> FImagePipeline::PlanTiles(const FBlockContext& Contex
 	if (auto Error = Converted.ConvertToCRS(TEXT("EPSG:3857")); Error.IsSet())
 		return FResult::Failure(Error.GetValue());
 	auto RangeResult = CalculateTileRange(Converted, Params.Level);
-	if (RangeResult.GetStatus() != EImagePipelineResultStatus::Success)
+	if (RangeResult.GetStatus() != EPipelineResultStatus::Success)
 		return FResult::Failure(RangeResult.GetError());
 	const auto [MinColumn, MaxColumn, MinRow, MaxRow] = RangeResult.TakeOutput();
 	const int64 Count = (static_cast<int64>(MaxColumn) - MinColumn + 1) * (static_cast<int64>(MaxRow) - MinRow + 1);
@@ -50,9 +50,9 @@ TImagePipelineResult<void> FImagePipeline::PlanTiles(const FBlockContext& Contex
 	return FResult::Success();
 }
 
-TImagePipelineResult<FTileRange> FImagePipeline::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)
+TPipelineResult<FTileRange> FImagePipeline::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)
 {
-	using FRangeResult = TImagePipelineResult<FTileRange>;
+	using FRangeResult = TPipelineResult<FTileRange>;
 	if (!Bounds.IsValid() || Zoom < 0 || Zoom > 30)
 		return FRangeResult::Failure({
 			.Code = TEXT("InvalidTileRequest"), .Message = TEXT("Valid EPSG:3857 bounds and zoom 0..30 are required.")

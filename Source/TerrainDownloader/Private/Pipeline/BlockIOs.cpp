@@ -15,10 +15,10 @@ FGeoBounds FGeoArea::ToBounds() const
 	};
 }
 
-TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS)
+TOptional<FPipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS)
 {
 	if (!IsValid())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidBounds"), .Message = TEXT("Valid bounds with a source CRS are required.")
 		};
 	const FString TargetName = TargetCRS.TrimStartAndEnd();
@@ -26,11 +26,11 @@ TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS
 	if (TargetName.IsEmpty()
 		|| Source.SetFromUserInput(TCHAR_TO_UTF8(*CoordinateReferenceSystem)) != OGRERR_NONE
 		|| Target.SetFromUserInput(TCHAR_TO_UTF8(*TargetName)) != OGRERR_NONE)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidCRS"), .Message = TEXT("Cannot parse the source or target CRS.")
 		};
 	if ((!Source.IsGeographic() && !Source.IsProjected()) || (!Target.IsGeographic() && !Target.IsProjected()))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("UnsupportedCRS"), .Message = TEXT("Bounds require geographic or projected horizontal CRSs.")
 		};
 
@@ -48,7 +48,7 @@ TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS
 		if (!Transform || !Transform->TransformBounds(MinX, MinY, MaxX, MaxY,
 		                                              &ConvertedMinX, &ConvertedMinY, &ConvertedMaxX, &ConvertedMaxY,
 		                                              21))
-			return FImagePipelineError{
+			return FPipelineError{
 				.Code = TEXT("TransformationFailed"),
 				.Message = TEXT("Cannot express these bounds as one ordered rectangle in the target CRS.")
 			};
@@ -99,9 +99,9 @@ bool FRasterDataset::CopyAreaOrPoint(const FRasterDataset& Source) const
         GDALGetMetadataItem(SourceDataset, "AREA_OR_POINT", nullptr), nullptr) == CE_None;
 }
 
-TImagePipelineResult<FGeoBounds> FRasterDataset::GetBounds() const
+TPipelineResult<FGeoBounds> FRasterDataset::GetBounds() const
 {
-	using FResult = TImagePipelineResult<FGeoBounds>;
+	using FResult = TPipelineResult<FGeoBounds>;
     auto* Dataset = const_cast<GDALDataset*>(GetDataset());
 	double Transform[6];
 	if (!Dataset || !GDALGetSpatialRef(Dataset)

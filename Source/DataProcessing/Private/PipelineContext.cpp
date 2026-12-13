@@ -1,15 +1,15 @@
-#include "Pipeline/BlockContext.h"
+#include "PipelineContext.h"
 #include "Async/Async.h"
 #include <atomic>
 
-struct FTerrainCancellationState
+struct FCancellationState
 {
 	std::atomic<bool> Requested{false};
 };
 
-struct FTerrainProgressState
+struct FProgressState
 {
-	FTerrainProgressCallback Callback;
+	FProgressCallback Callback;
 	int32 StageIndex = 0;
 	int32 StageCount = 1;
 };
@@ -19,22 +19,23 @@ bool FCancellationToken::IsCancellationRequested() const
 	return State && State->Requested.load();
 }
 
-FTerrainCancellationSource::FTerrainCancellationSource()
-	: State(MakeShared<FTerrainCancellationState, ESPMode::ThreadSafe>())
+FCancellationSource::FCancellationSource()
+	: State(MakeShared<FCancellationState, ESPMode::ThreadSafe>())
 {
 }
 
-FCancellationToken FTerrainCancellationSource::GetToken() const
+FCancellationToken FCancellationSource::GetToken() const
 {
 	FCancellationToken Token;
 	Token.State = State;
 	return Token;
 }
 
-void FTerrainCancellationSource::Cancel() const { State->Requested.store(true); }
+void FCancellationSource::Cancel() const { State->Requested.store(true); }
 
-FStageProgressReporter::FStageProgressReporter(FTerrainProgressCallback Callback, int32 StageIndex, int32 StageCount)
-	: State(MakeShared<FTerrainProgressState, ESPMode::ThreadSafe>())
+FStageProgressReporter::FStageProgressReporter(FProgressCallback Callback, const int32 StageIndex,
+                                               const int32 StageCount)
+	: State(MakeShared<FProgressState, ESPMode::ThreadSafe>())
 {
 	check(StageCount > 0);
 	State->Callback = MoveTemp(Callback);
@@ -42,7 +43,7 @@ FStageProgressReporter::FStageProgressReporter(FTerrainProgressCallback Callback
 	State->StageCount = StageCount;
 }
 
-void FStageProgressReporter::Report(double Fraction, const FString& Message) const
+void FStageProgressReporter::Report(const double Fraction, const FString& Message) const
 {
 	if (!State || !FMath::IsFinite(Fraction)) return;
 	const double Overall = (State->StageIndex + FMath::Clamp(Fraction, 0.0, 1.0)) / State->StageCount;

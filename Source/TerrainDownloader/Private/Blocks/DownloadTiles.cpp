@@ -5,8 +5,8 @@
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
-#include "Pipeline/ImagePipelineResult.h"
-#include "Pipeline/BlockContext.h"
+#include "PipelineResult.h"
+#include "PipelineContext.h"
 
 
 namespace
@@ -16,7 +16,7 @@ namespace
 	class FTileDownloads : public TSharedFromThis<FTileDownloads, ESPMode::ThreadSafe>
 	{
 	public:
-		using FResult = TImagePipelineResult<void>;
+		using FResult = TPipelineResult<void>;
 
 		explicit FTileDownloads(TArray<FTile>& InTiles) : Tiles(InTiles)
 		{
@@ -77,7 +77,7 @@ namespace
 		bool Stopping = false;
 		bool Cancelled = false;
 		bool Finished = false;
-		FImagePipelineError Error;
+		FPipelineError Error;
 
 		void ScheduleCancellationCheck()
 		{
@@ -106,7 +106,7 @@ namespace
 			}
 		}
 
-		void Stop(const bool bCancelled, FImagePipelineError InError)
+		void Stop(const bool bCancelled, FPipelineError InError)
 		{
 			if (Stopping || Finished) return;
 			Stopping = true;
@@ -202,7 +202,7 @@ namespace
 	};
 }
 
-TImagePipelineResult<void> FImagePipeline::DownloadTiles(const FBlockContext& Context)
+TPipelineResult<void> FImagePipeline::DownloadTiles(const FBlockContext& Context)
 {
     // DownloadTiles stage: settings are owned by this pipeline.
     const auto& Settings = Parameters.Download;

@@ -10,11 +10,11 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-TImagePipelineResult<void> FImagePipeline::CropRaster(const FBlockContext& Context)
+TPipelineResult<void> FImagePipeline::CropRaster(const FBlockContext& Context)
 {
     // CropRaster stage: settings are owned by this pipeline.
     const auto& Settings = Parameters.Crop;
-	using FResult = TImagePipelineResult<void>;
+	using FResult = TPipelineResult<void>;
 	auto& Input = this->Mosaic;
 	// GDALTranslate and inspection APIs only read this source handle.
 	const GDALDatasetH Source = Input.GetDataset();

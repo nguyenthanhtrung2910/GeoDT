@@ -8,13 +8,13 @@ THIRD_PARTY_INCLUDES_START
 #include "ogrsf_frmts.h"
 THIRD_PARTY_INCLUDES_END
 
-bool FBuildingPipeline::ReadRing(const OGRLinearRing* Ring, double UnitsToCm,
-                                 FBuildingSplineRing& Output) const
+bool FBuildingPipeline::ReadRing(const OGRLinearRing* Ring, const double UnitsToCm,
+                                 FBuildingSplineRing& OutData) const
 {
 	if (!Ring || !Ring->get_IsClosed() || Ring->getNumPoints() < 4)
 		return false;
 	const int32 Count{Ring->getNumPoints() - 1};
-	Output.Points.Reserve(Count);
+	OutData.Points.Reserve(Count);
 	for (int32 Index = 0; Index < Count; ++Index)
 	{
 		const FVector Point{
@@ -24,34 +24,37 @@ bool FBuildingPipeline::ReadRing(const OGRLinearRing* Ring, double UnitsToCm,
 		};
 		if (Point.ContainsNaN())
 			return false;
-		Output.Points.Add(Point);
+		OutData.Points.Add(Point);
 	}
 	return true;
 }
 
-bool FBuildingPipeline::ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm,
-                                    FBuildingSplineFootprint& Output) const
+bool FBuildingPipeline::ReadPolygon(const OGRPolygon& Polygon, const double UnitsToCm,
+                                    FBuildingSplineFootprint& OutData) const
 {
-	if (!ReadRing(Polygon.getExteriorRing(), UnitsToCm, Output.Exterior))
+	if (!ReadRing(Polygon.getExteriorRing(), UnitsToCm, OutData.Exterior))
 		return false;
 	for (int32 Index = 0; Index < Polygon.getNumInteriorRings(); ++Index)
 	{
 		FBuildingSplineRing Ring{};
 		if (!ReadRing(Polygon.getInteriorRing(Index), UnitsToCm, Ring))
 			return false;
-		Output.Interiors.Add(MoveTemp(Ring));
+		OutData.Interiors.Add(MoveTemp(Ring));
 	}
 	return true;
 }
 
-FBuildingPipelineResult FBuildingPipeline::Run()
+FBuildingPipeline::FResult FBuildingPipeline::Run(const FBlockContext& Context)
 {
 	// Run from a thread where the wrapper has already been initialized.
 	check(FModuleManager::Get().IsModuleLoaded("GDALBridge"));
 	ClosePreparedDataset();
+	Output.Reset();
+	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+	Context.Progress.Report(0.0, TEXT("Reading building footprints"));
 	auto Fail = [](FName Code, const FString& Message)
 	{
-		return FBuildingPipelineResult{.Error = FBuildingPipelineError{.Code = Code, .Message = Message}};
+		return FResult::Failure({.Code = Code, .Message = Message});
 	};
 	if (Params.FilePath.IsEmpty() || Params.LayerName.IsEmpty()
 		|| !FMath::IsFinite(Params.Origin.X) || !FMath::IsFinite(Params.Origin.Y)
@@ -97,10 +100,11 @@ FBuildingPipelineResult FBuildingPipeline::Run()
 	if (!Transform)
 		return Fail(TEXT("TransformFailed"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
 
-	FBuildingPipelineResult Result{};
+	TArray<FBuildingSplineFootprint> Footprints{};
 	Layer->ResetReading();
 	for (;;)
 	{
+		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 		CPLErrorReset();
 		const std::unique_ptr<OGRFeature, decltype(&OGRFeature::DestroyFeature)> Feature{
 			Layer->GetNextFeature(), &OGRFeature::DestroyFeature
@@ -139,8 +143,11 @@ FBuildingPipelineResult FBuildingPipeline::Run()
 			if (!ReadPolygon(*Polygon, UnitsToCm, Footprint))
 				return Fail(
 					TEXT("InvalidRing"), TEXT("Footprint rings must be closed with at least three finite corners."));
-			Result.Footprints.Add(MoveTemp(Footprint));
+			Footprints.Add(MoveTemp(Footprint));
 		}
 	}
-	return Result;
+	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+	Output.Emplace(MoveTemp(Footprints));
+	Context.Progress.Report(1.0, TEXT("Building footprints ready"));
+	return FResult::Success();
 }

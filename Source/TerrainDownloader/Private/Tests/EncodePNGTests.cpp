@@ -38,7 +38,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
     auto& Encoder = Pipeline;
     Encoder.Parameters.PNG = PipelineHeightmapPNGSettings;
 	auto Result = Encoder.EncodeHeightmapPNG({});
-	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
 	const auto Output = Pipeline.Heightmap.GetValue();
 	TestEqual(TEXT("Output resolution uses dataset dimensions"), Output.Resolution, FIntPoint(8, 1));
 	OGRSpatialReference OutputCRS;
@@ -65,7 +65,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	const FString UnusedPath = FilePath + TEXT(".unused.png");
 	PipelineHeightmapPNGSettings = {.bSaveToFile = false, .FilePath = UnusedPath};
     auto MemoryResult = [&]() { Pipeline.Parameters.PNG = PipelineHeightmapPNGSettings; return Pipeline.EncodeHeightmapPNG({}); }();
-	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == EImagePipelineResultStatus::Success))
+	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == EPipelineResultStatus::Success))
 	{
 		const auto& MemoryOutput = Pipeline.Heightmap.GetValue();
 		TestTrue(TEXT("Memory samples match serialized samples"), MemoryOutput.HeightData == Output.HeightData);
@@ -73,7 +73,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.MaxElevationMeters, Output.MaxElevationMeters);
 	}
 	PipelineHeightmapPNGSettings = {.bSaveToFile = false};
-	TestTrue(TEXT("Memory-only encoding needs no path"), [&]() { Pipeline.Parameters.PNG = PipelineHeightmapPNGSettings; return Pipeline.EncodeHeightmapPNG({}); }().GetStatus() == EImagePipelineResultStatus::Success);
+	TestTrue(TEXT("Memory-only encoding needs no path"), [&]() { Pipeline.Parameters.PNG = PipelineHeightmapPNGSettings; return Pipeline.EncodeHeightmapPNG({}); }().GetStatus() == EPipelineResultStatus::Success);
 	int HasNoData = FALSE;
 	GDALGetRasterNoDataValue(Band, &HasNoData);
 	TestTrue(TEXT("No PNG transparency from NoData metadata"), HasNoData == FALSE);
@@ -103,7 +103,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
     auto& ConstantEncoder = ConstantPipeline;
     ConstantEncoder.Parameters.PNG = ConstantPipelineHeightmapPNGSettings;
 	auto ConstantResult = ConstantEncoder.EncodeHeightmapPNG({});
-	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EImagePipelineResultStatus::Success))
+	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EPipelineResultStatus::Success))
 	{
 		const auto& ConstantOutput = ConstantPipeline.Heightmap.GetValue();
 		TestEqual(TEXT("Constant minimum"), ConstantOutput.MinElevationMeters, 42.0);
@@ -120,13 +120,13 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	}
 	GDALSetRasterNoDataValue(ConstantBand, 42);
 	auto EmptyResult = ConstantEncoder.EncodeHeightmapPNG({});
-	if (TestTrue(TEXT("All NoData fails"), EmptyResult.GetStatus() == EImagePipelineResultStatus::Failure))
+	if (TestTrue(TEXT("All NoData fails"), EmptyResult.GetStatus() == EPipelineResultStatus::Failure))
 		TestEqual(TEXT("No valid range error"), EmptyResult.GetError().Code, FName(TEXT("NoValidElevations")));
 	Crop.Close();
-	TestTrue(TEXT("Missing raster rejected"), Encoder.EncodeHeightmapPNG({}).GetStatus() == EImagePipelineResultStatus::Failure);
-	FTerrainCancellationSource Cancellation;
+	TestTrue(TEXT("Missing raster rejected"), Encoder.EncodeHeightmapPNG({}).GetStatus() == EPipelineResultStatus::Failure);
+	FCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), Encoder.EncodeHeightmapPNG({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), Encoder.EncodeHeightmapPNG({Cancellation.GetToken(), {}}).GetStatus() == EPipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

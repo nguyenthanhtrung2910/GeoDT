@@ -6,7 +6,7 @@
 
 class ALandscape;
 class ABuilding;
-class ALandscapeGenerator;
+class UBuildingPipelinePreset;
 class USplineComponent;
 struct FBuildingSplineRing;
 
@@ -18,14 +18,10 @@ class BUILDINGGENERATION_API ABuildingGenerator : public AActor
 public:
 	ABuildingGenerator();
 
-	UPROPERTY(EditAnywhere, Category="Buildings|Import", meta=(FilePathFilter="osm"))
-	FFilePath OSMFile;
+	UPROPERTY(EditAnywhere, Category="Buildings|Import")
+	TObjectPtr<UBuildingPipelinePreset> Preset;
 	UPROPERTY(EditInstanceOnly, Category="Buildings|Import")
-	TObjectPtr<ALandscapeGenerator> LandscapeGenerator;
-	UPROPERTY(EditAnywhere, Category="Buildings|Import")
-	FString LayerName{TEXT("multipolygons")};
-	UPROPERTY(EditAnywhere, Category="Buildings|Import")
-	FString AttributeFilter{TEXT("building IS NOT NULL AND building <> 'no'")};
+	TObjectPtr<ALandscape> TargetLandscape;
 	UPROPERTY(EditAnywhere, Category="Buildings|Placement", meta=(Units="cm", ClampMin="0"))
 	double PreviewHeightOffsetCm = 10.0;
 	UPROPERTY(EditAnywhere, Category="Buildings|Placement")

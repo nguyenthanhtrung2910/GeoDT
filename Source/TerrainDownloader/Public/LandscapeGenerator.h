@@ -2,7 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
-#include "Pipeline/BlockContext.h"
+#include "PipelineContext.h"
 #include "Pipeline/BlockIOs.h"
 #include "LandscapeGenerator.generated.h"
 
@@ -22,7 +22,10 @@ public:
 	ALandscapeGenerator();
 
 	UPROPERTY(EditAnywhere, Category="Preset")
-	TObjectPtr<UImagePipelinePreset> Preset;
+	TObjectPtr<UImagePipelinePreset> HeightmapPreset;
+
+    UPROPERTY(EditAnywhere, Category="Preset", meta=(ToolTip="Optional imagery pipeline. Use matching area bounds to align it with the heightmap."))
+    TObjectPtr<UImagePipelinePreset> ImageryPreset;
 
 	UPROPERTY(EditAnywhere, Category="Landscape",
 		meta=(ToolTip=
@@ -69,7 +72,7 @@ public:
 	void GenerateLandscape();
 
 	// Editor/game-thread operation; updates the generated Landscape and its metadata.
-	TOptional<FImagePipelineError> SpawnLandscape(const FHeightMapResult& Heightmap, bool bTrimPadding = false);
+	TOptional<FPipelineError> SpawnLandscape(const FHeightmapResult& Heightmap, bool bTrimPadding = false);
 	UFUNCTION(CallInEditor, Category="Pipeline")
 	void CancelDownload();
 
@@ -77,8 +80,8 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
-	TOptional<FImagePipelineError> ApplyImageryMaterial(const FImageryResult& Image, const FIntPoint& HeightmapSize,
-	                                                    const FIntPoint& LandscapeSize);
-	void FinishRun(EImagePipelineResultStatus ResultStatus, const FImagePipelineError* Error = nullptr);
-	TOptional<FTerrainCancellationSource> ActiveCancellation;
+	TOptional<FPipelineError> ApplyImageryMaterial(const FImageryResult& Image, const FIntPoint& HeightmapSize,
+	                                               const FIntPoint& LandscapeSize);
+	void FinishRun(EPipelineResultStatus ResultStatus, const FPipelineError* Error = nullptr);
+	TOptional<FCancellationSource> ActiveCancellation;
 };

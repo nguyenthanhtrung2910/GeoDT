@@ -11,8 +11,8 @@ namespace
 class FCheckTileDownload : public IAutomationLatentCommand
 {
 public:
-    FCheckTileDownload(TFuture<TImagePipelineResult<void>> InFuture, FAutomationTestBase* InTest,
-        TSharedRef<FImagePipeline, ESPMode::ThreadSafe> InPipeline, EImagePipelineResultStatus InExpected, int32 InCount, FTerrainCancellationSource InCancellation, bool InCancel)
+    FCheckTileDownload(TFuture<TPipelineResult<void>> InFuture, FAutomationTestBase* InTest,
+        TSharedRef<FImagePipeline, ESPMode::ThreadSafe> InPipeline, EPipelineResultStatus InExpected, int32 InCount, FCancellationSource InCancellation, bool InCancel)
         : Future(MoveTemp(InFuture)), Pipeline(InPipeline), Test(InTest), Expected(InExpected), Count(InCount),
           Cancellation(InCancellation), bCancel(InCancel), Deadline(FPlatformTime::Seconds() + 10) {}
     virtual bool Update() override
@@ -28,7 +28,7 @@ public:
         }
         auto Result = Future.Consume();
         if (!Test->TestTrue(TEXT("Download outcome"), Result.GetStatus() == Expected)) return true;
-        if (Expected == EImagePipelineResultStatus::Success)
+        if (Expected == EPipelineResultStatus::Success)
         {
             Test->TestEqual(TEXT("All tiles returned"), Pipeline->Tiles.Num(), Count);
             int32 Column = 0;
@@ -41,13 +41,13 @@ public:
         return true;
     }
 private:
-    TFuture<TImagePipelineResult<void>> Future;
+    TFuture<TPipelineResult<void>> Future;
     TSharedRef<FImagePipeline, ESPMode::ThreadSafe> Pipeline;
     FAutomationTestBase* Test;
     bool bTimedOut = false;
-    EImagePipelineResultStatus Expected;
+    EPipelineResultStatus Expected;
     int32 Count;
-    FTerrainCancellationSource Cancellation;
+    FCancellationSource Cancellation;
     bool bCancel;
     double Deadline;
 };
@@ -69,7 +69,7 @@ bool FDownloadTilesTest::RunTest(const FString&)
     auto& BlockingTiles = BlockingPipeline->Tiles;
     BlockingTiles.Add({.Id = {.Level = 2, .Column = 0, .Row = 1}});
     BlockingTiles.Add({.Id = {.Level = 2, .Column = 1, .Row = 1}});
-    FTerrainCancellationSource BlockingCancellation;
+    FCancellationSource BlockingCancellation;
     const FString BlockingURL = BaseUrl + TEXT("/tiles/{z}/{x}/{y}.png?copy={x}&token=keep");
     auto BlockingFuture = Async(EAsyncExecution::Thread,
         [BlockingPipeline, BlockingURL, Token = BlockingCancellation.GetToken()]()
@@ -83,14 +83,14 @@ bool FDownloadTilesTest::RunTest(const FString&)
         return false;
     }
     auto BlockingResult = BlockingFuture.Consume();
-    if (TestTrue(TEXT("Blocking worker download succeeds"), BlockingResult.GetStatus() == EImagePipelineResultStatus::Success))
+    if (TestTrue(TEXT("Blocking worker download succeeds"), BlockingResult.GetStatus() == EPipelineResultStatus::Success))
     {
         TestEqual(TEXT("Both tiles filled"), BlockingPipeline->Tiles.Num(), 2);
         for (const auto& Tile : BlockingPipeline->Tiles)
             TestTrue(TEXT("Downloaded bytes preserved"), Tile.DownloadedBytes == TArray<uint8>({0, 1, 2, 255}));
     }
 
-    auto Queue = [this, &BaseUrl](const FString& Path, int32 Count, EImagePipelineResultStatus Expected, int64 Budget, bool bCancel)
+    auto Queue = [this, &BaseUrl](const FString& Path, int32 Count, EPipelineResultStatus Expected, int64 Budget, bool bCancel)
     {
         const auto Pipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
         auto& Tiles = Pipeline->Tiles;
@@ -104,19 +104,19 @@ bool FDownloadTilesTest::RunTest(const FString&)
         Settings.MaxRetries = 1;
         Settings.TimeoutSeconds = 5;
         Settings.MaxResidentBytes = Budget;
-        FTerrainCancellationSource Cancellation;
+        FCancellationSource Cancellation;
         auto Future = Async(EAsyncExecution::ThreadPool, [Pipeline, Settings, Token = Cancellation.GetToken()]()
         {
             return [&]() { (*Pipeline).Parameters.Download = Settings; return (*Pipeline).DownloadTiles({Token, {}}); }();
         });
         ADD_LATENT_AUTOMATION_COMMAND(FCheckTileDownload(MoveTemp(Future), this, Pipeline, Expected, Count, Cancellation, bCancel));
     };
-    Queue(TEXT("/one"), 2, EImagePipelineResultStatus::Success, 1024, false);
-    Queue(TEXT("/retry"), 1, EImagePipelineResultStatus::Success, 1024, false);
-    Queue(TEXT("/missing"), 1, EImagePipelineResultStatus::Failure, 1024, false);
-    Queue(TEXT("/large"), 1, EImagePipelineResultStatus::Failure, 1, false);
-    Queue(TEXT("/slow"), 1, EImagePipelineResultStatus::Cancelled, 1024, true);
-    Queue(TEXT("/one"), 0, EImagePipelineResultStatus::Success, 1024, false);
+    Queue(TEXT("/one"), 2, EPipelineResultStatus::Success, 1024, false);
+    Queue(TEXT("/retry"), 1, EPipelineResultStatus::Success, 1024, false);
+    Queue(TEXT("/missing"), 1, EPipelineResultStatus::Failure, 1024, false);
+    Queue(TEXT("/large"), 1, EPipelineResultStatus::Failure, 1, false);
+    Queue(TEXT("/slow"), 1, EPipelineResultStatus::Cancelled, 1024, true);
+    Queue(TEXT("/one"), 0, EPipelineResultStatus::Success, 1024, false);
     return true;
 }
 #endif

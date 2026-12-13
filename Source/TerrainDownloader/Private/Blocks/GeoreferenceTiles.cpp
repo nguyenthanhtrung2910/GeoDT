@@ -21,12 +21,12 @@ FImagePipeline::FResult FImagePipeline::GeoreferenceTiles(const FBlockContext& C
     return FResult::Success();
 }
 
-TOptional<FImagePipelineError> FImagePipeline::CalculateBoundsAndSpan(
+TOptional<FPipelineError> FImagePipeline::CalculateBoundsAndSpan(
 	FGeoBounds& Bounds, double& Span, const FElevationTileId& Id)
 {
 	if (Id.Level < 0 || Id.Level > 30 || Id.Column < 0 || Id.Row < 0
 		|| Id.Column >= (static_cast<int64>(1) << Id.Level) || Id.Row >= (static_cast<int64>(1) << Id.Level))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidTileId"), .Message = TEXT("Tile ID is outside the standard Slippy grid.")
 		};
 	// Standard Slippy world half-width, in EPSG:3857's coordinate units (meters).
@@ -43,31 +43,31 @@ TOptional<FImagePipelineError> FImagePipeline::CalculateBoundsAndSpan(
 }
 
 
-TOptional<FImagePipelineError> FImagePipeline::AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds,
+TOptional<FPipelineError> FImagePipeline::AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds,
                                                                    const FVector2D& Span) const
 {
 	GDALDataset* Dataset{Raster.GetDataset()};
 	if (!Dataset || !Bounds.IsValid())
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidTileState"), .Message = TEXT("Georeferencing requires a dataset and valid bounds.")
 		};
 	const int32 Width = GDALGetRasterXSize(Dataset);
 	const int32 Height = GDALGetRasterYSize(Dataset);
 	const bool bSharedEdge = Parameters.Georeference.PixelLayout == ETilePixelLayout::SharedEdgeSamples;
 	if (Width < (bSharedEdge ? 2 : 1) || Height < (bSharedEdge ? 2 : 1))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidRasterSize"),
 			.Message = TEXT("Shared-edge grids require two samples per axis; images require at least one pixel.")
 		};
 
 	OGRSpatialReference SpatialReference;
 	if (SpatialReference.SetFromUserInput(TCHAR_TO_UTF8(*Bounds.CoordinateReferenceSystem)) != OGRERR_NONE)
-		return FImagePipelineError{.Code = TEXT("InvalidCRS"), .Message = TEXT("Cannot initialize the tile CRS.")};
+		return FPipelineError{.Code = TEXT("InvalidCRS"), .Message = TEXT("Cannot initialize the tile CRS.")};
 	SpatialReference.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	// Shared-edge sample centers include both boundaries, requiring a half-pixel
 	// margin. Normal image pixels instead fill the tile footprint edge to edge.
 	if (!FMath::IsFinite(Span.X) || !FMath::IsFinite(Span.Y) || Span.X <= 0 || Span.Y <= 0)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidRasterSpan"), .Message = TEXT("Raster spans must be finite and positive in CRS units.")
 		};
 	const double ResolutionX = Span.X / (Width - (bSharedEdge ? 1 : 0));
@@ -79,7 +79,7 @@ TOptional<FImagePipelineError> FImagePipeline::AddGeoreference(FRasterDataset& R
 	if (GDALSetSpatialRef(Dataset, &SpatialReference) != CE_None
 		|| GDALSetGeoTransform(Dataset, Transform) != CE_None
 		|| GDALSetMetadataItem(Dataset, "AREA_OR_POINT", bSharedEdge ? "Point" : "Area", nullptr) != CE_None)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("GeoreferenceFailed"), .Message = TEXT("Cannot assign the tile CRS and geotransform.")
 		};
 	return {};

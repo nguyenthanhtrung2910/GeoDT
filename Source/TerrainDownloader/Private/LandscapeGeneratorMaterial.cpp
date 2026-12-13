@@ -13,19 +13,19 @@
 #include "ScopedTransaction.h"
 #include "UObject/UnrealType.h"
 
-TOptional<FImagePipelineError> ALandscapeGenerator::ApplyImageryMaterial(
+TOptional<FPipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 	const FImageryResult& Image, const FIntPoint& HeightmapSize, const FIntPoint& LandscapeSize)
 {
 	check(IsInGameThread());
 	ALandscape* Landscape = SpawnedLandscape.Get();
 	if (!Landscape || !GEditor || !FPaths::FileExists(Image.FilePath))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("InvalidImageryImport"),
 			.Message = TEXT("Applying imagery requires a generated Landscape and a saved image.")
 		};
 	auto* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/GeoSim/M_LandscapeImagery.M_LandscapeImagery"));
 	if (!Parent)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("MissingImageryMaterial"), .Message = TEXT("Cannot load /GeoSim/M_LandscapeImagery.")
 		};
 	const FMaterialParameterInfo TextureParameter{TEXT("Imagery")};
@@ -37,7 +37,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 	FLinearColor HeightValue{}, LandscapeValue{};
 	if (!Textures.Contains(TextureParameter) || !Parent->GetVectorParameterValue(HeightParameter, HeightValue)
 		|| !Parent->GetVectorParameterValue(LandscapeParameter, LandscapeValue))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("MissingImageryParameters"),
 			.Message = TEXT("Material needs Imagery, Heightmap Resolution and Landscape Resolution parameters.")
 		};
@@ -63,7 +63,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 	UTexture2D* Texture{};
 	for (UObject* Object : Import->GetObjects()) if ((Texture = Cast<UTexture2D>(Object))) break;
 	if (!Texture)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("ImageryImportFailed"), .Message = TEXT("Cannot import the saved imagery as a Texture2D.")
 		};
 	Texture->Modify();
@@ -81,7 +81,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 		MaterialName, FPaths::GetPath(MaterialPackage),
 		UMaterialInstanceConstant::StaticClass(), Factory));
 	if (!Instance)
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("ImageryInstanceFailed"),
 			.Message = TEXT("Cannot create a Landscape imagery Material Instance.")
 		};
@@ -91,7 +91,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 	Instance->PostEditChange();
 	if (auto* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>(); !Assets || !Assets->
 		SaveLoadedAsset(Texture, false) || !Assets->SaveLoadedAsset(Instance, false))
-		return FImagePipelineError{
+		return FPipelineError{
 			.Code = TEXT("ImageryAssetSaveFailed"),
 			.Message = TEXT("Cannot save the generated texture or Material Instance.")
 		};

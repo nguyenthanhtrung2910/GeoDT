@@ -20,7 +20,7 @@ FImagePipeline::FResult FImagePipeline::EncodeImagePNG(const FBlockContext& Cont
         if ((Type != GDT_Byte && Type != GDT_UInt16) || GDALGetRasterDataType(GDALGetRasterBand(Source, Band)) != Type)
             return FResult::Failure({.Code = TEXT("UnsupportedImageType"), .Message = TEXT("PNG bands must all be Byte or UInt16.")});
     auto Bounds = Cropped.GetBounds();
-    if (Bounds.GetStatus() != EImagePipelineResultStatus::Success) return FResult::Failure(Bounds.GetError());
+    if (Bounds.GetStatus() != EPipelineResultStatus::Success) return FResult::Failure(Bounds.GetError());
     if (Settings.FilePath.IsEmpty()) return FResult::Failure({.Code = TEXT("InvalidPNGPath"), .Message = TEXT("A PNG path is required.")});
     const FString FilePath = FPaths::ConvertRelativePathToFull(Settings.FilePath);
     const GDALDriverH Driver = GDALGetDriverByName("PNG");

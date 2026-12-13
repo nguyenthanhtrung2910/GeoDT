@@ -47,7 +47,7 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
     Encoder.Parameters.PNG = PipelineImageryPNGSettings;
         PipelineImageryPNGSettings.FilePath.Empty(); // The block retains its own settings snapshot.
         auto Result = Encoder.EncodeImagePNG({});
-		if (!TestTrue(TEXT("Save image"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
+		if (!TestTrue(TEXT("Save image"), Result.GetStatus() == EPipelineResultStatus::Success)) return false;
 		const auto Output = Pipeline.Imagery.GetValue();
 		TestEqual(TEXT("Image dimensions"), Output.Resolution, FIntPoint(3, 2));
 		TestEqual(TEXT("Saved path"), Output.FilePath, FPaths::ConvertRelativePathToFull(Path));
@@ -68,12 +68,12 @@ bool FEncodeImagePNGTest::RunTest(const FString&)
 		}
 		if (Bands == 4) TestTrue(TEXT("Alpha channel preserved"), GDALGetRasterColorInterpretation(GDALGetRasterBand(Saved, 4)) == GCI_AlphaBand);
 		PipelineImageryPNGSettings = {};
-		TestTrue(TEXT("Missing path rejected"), [&]() { Pipeline.Parameters.PNG = PipelineImageryPNGSettings; return Pipeline.EncodeImagePNG({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
+		TestTrue(TEXT("Missing path rejected"), [&]() { Pipeline.Parameters.PNG = PipelineImageryPNGSettings; return Pipeline.EncodeImagePNG({}); }().GetStatus() == EPipelineResultStatus::Failure);
 	}
 	FImagePipeline CancelledPipeline{};
-	FTerrainCancellationSource Cancellation{};
+	FCancellationSource Cancellation{};
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), [&]() { CancelledPipeline.Parameters.PNG = FPNGParams{}; return CancelledPipeline.EncodeImagePNG({Cancellation.GetToken(), {}}); }().GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), [&]() { CancelledPipeline.Parameters.PNG = FPNGParams{}; return CancelledPipeline.EncodeImagePNG({Cancellation.GetToken(), {}}); }().GetStatus() == EPipelineResultStatus::Cancelled);
 	return true;
 }
 #endif
