@@ -24,6 +24,11 @@
 			"Name": "TerrainDownloader",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "BuildingGeneration",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	]
 }

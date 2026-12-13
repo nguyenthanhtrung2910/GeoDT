@@ -53,8 +53,17 @@ public:
 	TObjectPtr<UTexture2D> ImportedImagery;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
 	TObjectPtr<UMaterialInstanceConstant> ImageryMaterial;
-	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
+	UPROPERTY(VisibleInstanceOnly, Category="Pipeline|Results")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
+
+	UPROPERTY(VisibleInstanceOnly, Category="Landscape|Georeference")
+	FString LandscapeCRS;
+	// Projected coordinate of the first source sample (pixel center).
+	UPROPERTY(VisibleInstanceOnly, Category="Landscape|Georeference")
+	FVector2D GeographicOrigin{};
+	// Maps centimeter offsets east/south from GeographicOrigin into Landscape vertex coordinates.
+	UPROPERTY(VisibleInstanceOnly, Category="Landscape|Georeference")
+	FTransform GeographicToLandscape{};
 
 	UFUNCTION(CallInEditor, Category="Pipeline", meta=(DisplayName="Generate Landscape"))
 	void GenerateLandscape();

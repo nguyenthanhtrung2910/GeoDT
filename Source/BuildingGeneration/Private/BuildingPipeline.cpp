@@ -1,0 +1,143 @@
+#include "BuildingPipeline.h"
+
+#include "Modules/ModuleManager.h"
+#include <memory>
+
+THIRD_PARTY_INCLUDES_START
+#include "gdal_priv.h"
+#include "ogrsf_frmts.h"
+THIRD_PARTY_INCLUDES_END
+
+bool FBuildingPipeline::ReadRing(const OGRLinearRing* Ring, double UnitsToCm,
+                                 FBuildingSplineRing& Output) const
+{
+	if (!Ring || !Ring->get_IsClosed() || Ring->getNumPoints() < 4)
+		return false;
+	const int32 Count{Ring->getNumPoints() - 1};
+	Output.Points.Reserve(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const FVector Point{
+			(Ring->getX(Index) - Params.Origin.X) * UnitsToCm,
+			(Ring->getY(Index) - Params.Origin.Y) * UnitsToCm * (Params.bInvertY ? -1.0 : 1.0),
+			Params.ElevationCm
+		};
+		if (Point.ContainsNaN())
+			return false;
+		Output.Points.Add(Point);
+	}
+	return true;
+}
+
+bool FBuildingPipeline::ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm,
+                                    FBuildingSplineFootprint& Output) const
+{
+	if (!ReadRing(Polygon.getExteriorRing(), UnitsToCm, Output.Exterior))
+		return false;
+	for (int32 Index = 0; Index < Polygon.getNumInteriorRings(); ++Index)
+	{
+		FBuildingSplineRing Ring{};
+		if (!ReadRing(Polygon.getInteriorRing(Index), UnitsToCm, Ring))
+			return false;
+		Output.Interiors.Add(MoveTemp(Ring));
+	}
+	return true;
+}
+
+FBuildingPipelineResult FBuildingPipeline::Run()
+{
+	// Run from a thread where the wrapper has already been initialized.
+	check(FModuleManager::Get().IsModuleLoaded("GDALWrapper"));
+	Dataset.Close();
+	auto Fail = [](FName Code, const FString& Message)
+	{
+		return FBuildingPipelineResult{.Error = FBuildingPipelineError{.Code = Code, .Message = Message}};
+	};
+	if (Params.FilePath.IsEmpty() || Params.LayerName.IsEmpty()
+		|| !FMath::IsFinite(Params.Origin.X) || !FMath::IsFinite(Params.Origin.Y)
+		|| !FMath::IsFinite(Params.ElevationCm))
+		return Fail(TEXT("InvalidParameters"), TEXT("File, layer and finite placement coordinates are required."));
+
+	OGRSpatialReference Target{};
+	Target.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+	if (Params.TargetCRS.IsEmpty()
+		|| Target.SetFromUserInput(TCHAR_TO_UTF8(*Params.TargetCRS)) != OGRERR_NONE
+		|| !Target.IsProjected())
+		return Fail(
+			TEXT("InvalidTargetCRS"), TEXT("A projected target CRS is required for centimeter spline coordinates."));
+	const double UnitsToCm{Target.GetLinearUnits() * 100.0};
+	if (!FMath::IsFinite(UnitsToCm) || UnitsToCm <= 0.0)
+		return Fail(TEXT("InvalidTargetUnits"), TEXT("The target CRS must have finite positive linear units."));
+
+	Dataset = FVectorDataset{
+		static_cast<GDALDataset*>(GDALOpenEx(
+			TCHAR_TO_UTF8(*Params.FilePath), GDAL_OF_VECTOR | GDAL_OF_READONLY, nullptr, nullptr, nullptr))
+	};
+	GDALDataset* Opened{Dataset.GetDataset()};
+	if (!Opened)
+		return Fail(TEXT("OpenFailed"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
+	OGRLayer* Layer{Opened->GetLayerByName(TCHAR_TO_UTF8(*Params.LayerName))};
+	if (!Layer)
+		return Fail(TEXT("MissingLayer"), FString::Printf(TEXT("Layer '%s' was not found."), *Params.LayerName));
+	if (Layer->SetAttributeFilter(Params.AttributeFilter.IsEmpty()
+		                              ? nullptr
+		                              : TCHAR_TO_UTF8(*Params.AttributeFilter)) != OGRERR_NONE)
+		return Fail(TEXT("InvalidFilter"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
+	const OGRSpatialReference* LayerCRS{Layer->GetSpatialRef()};
+	if (!LayerCRS)
+		return Fail(TEXT("MissingSourceCRS"), TEXT("The vector layer has no coordinate reference system."));
+	OGRSpatialReference Source{*LayerCRS};
+	Source.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
+	const std::unique_ptr<OGRCoordinateTransformation, decltype(&OCTDestroyCoordinateTransformation)> Transform{
+		OGRCreateCoordinateTransformation(&Source, &Target), &OCTDestroyCoordinateTransformation
+	};
+	if (!Transform)
+		return Fail(TEXT("TransformFailed"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
+
+	FBuildingPipelineResult Result{};
+	Layer->ResetReading();
+	for (;;)
+	{
+		CPLErrorReset();
+		const std::unique_ptr<OGRFeature, decltype(&OGRFeature::DestroyFeature)> Feature{
+			Layer->GetNextFeature(), &OGRFeature::DestroyFeature
+		};
+		if (!Feature)
+		{
+			if (CPLGetLastErrorType() >= CE_Failure)
+				return Fail(TEXT("ReadFailed"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
+			break;
+		}
+		const OGRGeometry* Geometry{Feature->GetGeometryRef()};
+		if (!Geometry || Geometry->IsEmpty())
+			return Fail(TEXT("MissingGeometry"), TEXT("A filtered feature has no footprint geometry."));
+		const auto Type{wkbFlatten(Geometry->getGeometryType())};
+		if (Type != wkbPolygon && Type != wkbMultiPolygon)
+			return Fail(TEXT("UnsupportedGeometry"), TEXT("Footprints must be polygons or multipolygons."));
+		const std::unique_ptr<OGRGeometry> Converted{Geometry->clone()};
+		if (Converted->transform(Transform.get()) != OGRERR_NONE)
+			return Fail(TEXT("TransformFailed"), UTF8_TO_TCHAR(CPLGetLastErrorMsg()));
+		TMap<FString, FString> Attributes{};
+		for (int32 Index = 0; Index < Feature->GetFieldCount(); ++Index)
+		{
+			if (Feature->IsFieldSetAndNotNull(Index))
+				Attributes.Add(UTF8_TO_TCHAR(Feature->GetFieldDefnRef(Index)->GetNameRef()),
+				               UTF8_TO_TCHAR(Feature->GetFieldAsString(Index)));
+		}
+		const int32 PartCount{Type == wkbPolygon ? 1 : Converted->toMultiPolygon()->getNumGeometries()};
+		for (int32 Index = 0; Index < PartCount; ++Index)
+		{
+			const OGRPolygon* Polygon{
+				Type == wkbPolygon
+					? Converted->toPolygon()
+					: Converted->toMultiPolygon()->getGeometryRef(Index)
+			};
+			FBuildingSplineFootprint Footprint{.FeatureId = Feature->GetFID(), .Attributes = Attributes};
+			if (!ReadPolygon(*Polygon, UnitsToCm, Footprint))
+				return Fail(
+					TEXT("InvalidRing"), TEXT("Footprint rings must be closed with at least three finite corners."));
+			Result.Footprints.Add(MoveTemp(Footprint));
+		}
+	}
+	return Result;
+}

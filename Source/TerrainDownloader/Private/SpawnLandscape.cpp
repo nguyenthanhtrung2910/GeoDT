@@ -97,6 +97,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 		};
 
 	const FScopedTransaction Transaction(NSLOCTEXT("TerrainDownloader", "SpawnLandscape", "Create terrain Landscape"));
+	Modify();
 	World->GetCurrentLevel()->Modify();
 	FActorSpawnParameters Parameters;
 	Parameters.OverrideLevel = World->GetCurrentLevel();
@@ -136,6 +137,16 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	}
 	[[maybe_unused]] bool LandscapeDirty = Landscape->MarkPackageDirty();
 	SpawnedLandscape = Landscape;
+	LandscapeCRS = Heightmap.Bounds.CoordinateReferenceSystem;
+	GeographicOrigin = FVector2D{
+		Heightmap.Bounds.MinX + Scale.X / UnitsToCm * 0.5,
+		Heightmap.Bounds.MaxY - Scale.Y / UnitsToCm * 0.5};
+	// ExpandCentered places the original sample grid at the centered integer offset.
+	GeographicToLandscape = FTransform{
+		FQuat::Identity,
+		FVector{static_cast<double>((Width - Heightmap.Width) / 2),
+			static_cast<double>((Height - Heightmap.Height) / 2), 0.0},
+		FVector{1.0 / Scale.X, 1.0 / Scale.Y, 1.0}};
 	Resolution = FIntPoint{static_cast<int32>(Width), static_cast<int32>(Height)};
 	HeightmapResolution = FIntPoint{Heightmap.Width, Heightmap.Height};
 	MinElevationMeters = Heightmap.MinElevationMeters;
