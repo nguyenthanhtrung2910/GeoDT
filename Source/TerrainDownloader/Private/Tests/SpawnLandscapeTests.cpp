@@ -23,8 +23,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 	for (const FIntPoint Size : {FIntPoint(64, 64), FIntPoint(70, 50)})
 	{
 		FHeightMapResult Input;
-		Input.Width = Size.X;
-		Input.Height = Size.Y;
+		Input.Resolution = Size;
 		Input.HeightData.Init(32768, Size.X * Size.Y);
 		// The same native spacing in projected meters and US survey feet.
 		const bool bFeet = Size.X == 70;
@@ -109,8 +108,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		else
 			TestTrue(TEXT("Auto-fit extends constant edge heights"), Readback.Contains(ExpectedHeights[0]) && !Readback.Contains(0));
 		FHeightMapResult TrimInput;
-		TrimInput.Width = Size.X;
-		TrimInput.Height = Size.Y;
+		TrimInput.Resolution = Size;
 		TrimInput.Bounds = SourceBounds;
 		TrimInput.MinElevationMeters = ExpectedMinElevation;
 		TrimInput.MaxElevationMeters = ExpectedMaxElevation;
@@ -137,7 +135,7 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 		World->DestroyActor(Landscape);
 	}
 	FHeightMapResult Invalid;
-	Invalid.Width = Invalid.Height = 64;
+	Invalid.Resolution = FIntPoint{64, 64};
 	TestTrue(TEXT("Invalid sample count fails"), Generator->SpawnLandscape(Invalid).IsSet());
 	World->DestroyActor(Generator);
 	return true;

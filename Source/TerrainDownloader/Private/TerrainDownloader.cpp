@@ -6,7 +6,7 @@ void FTerrainDownloaderModule::StartupModule()
 {
 	// Build dependencies do not guarantee StartupModule order. Initialize the wrapper
 	// before terrain jobs can use GDAL and keep it available through our shutdown.
-	FModuleManager::LoadModuleChecked<IModuleInterface>("GDALWrapper");
+	FModuleManager::LoadModuleChecked<IModuleInterface>("GDALBridge");
 	// Load HTTP here so workers never need to initialize its module on first use.
 	FModuleManager::LoadModuleChecked<IModuleInterface>("HTTP");
 }

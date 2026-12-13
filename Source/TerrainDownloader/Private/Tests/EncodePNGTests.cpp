@@ -40,7 +40,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	auto Result = Encoder.EncodeHeightmapPNG({});
 	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	const auto Output = Pipeline.Heightmap.GetValue();
-	TestEqual(TEXT("Output width uses dataset dimensions"), Output.Width, 8);
+	TestEqual(TEXT("Output resolution uses dataset dimensions"), Output.Resolution, FIntPoint(8, 1));
 	OGRSpatialReference OutputCRS;
 	OutputCRS.SetFromUserInput(TCHAR_TO_UTF8(*Output.Bounds.CoordinateReferenceSystem));
 	OutputCRS.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);

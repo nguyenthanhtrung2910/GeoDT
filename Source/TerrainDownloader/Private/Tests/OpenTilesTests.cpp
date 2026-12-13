@@ -108,7 +108,7 @@ bool FOpenTilesTest::RunTest(const FString&)
 		FRasterDataset Encoded{static_cast<GDALDataset*>(GDALCreateCopy(GDALGetDriverByName(Format),
 			PathUtf8.Get(), Image.GetDataset(), FALSE, nullptr, nullptr, nullptr))};
 		if (!TestNotNull(TEXT("Encode image"), Encoded.GetDataset())) return false;
-		if (!TestFalse(TEXT("Finalize image"), Encoded.Close().IsSet())) return false;
+		if (!TestTrue(TEXT("Finalize image"), Encoded.Close())) return false;
 		vsi_l_offset Length{};
 		const GByte* Buffer = VSIGetMemFileBuffer(PathUtf8.Get(), &Length, FALSE);
 		if (!TestTrue(TEXT("Encoded image bytes"), Buffer && Length > 0 && Length <= MAX_int32)) return false;

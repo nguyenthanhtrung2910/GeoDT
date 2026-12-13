@@ -54,11 +54,16 @@ struct FBuildingPipelineResult
 class BUILDINGGENERATION_API FBuildingPipeline
 {
 public:
+	~FBuildingPipeline();
 	FBuildingImportParams Params;
 	FVectorDataset Dataset;
 	FBuildingPipelineResult Run();
 
 private:
+	// Retain temporary XML while GDAL may still read it lazily.
+	FString PreparedOSMPath;
+	void ClosePreparedDataset();
+	TOptional<FBuildingPipelineError> PrepareOSM(FString& DatasetPath);
 	bool ReadRing(const OGRLinearRing* Ring, double UnitsToCm, FBuildingSplineRing& Output) const;
 	bool ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm, FBuildingSplineFootprint& Output) const;
 };

@@ -126,9 +126,7 @@ void ALandscapeGenerator::GenerateLandscape()
 			                                                 .Cancellation = Cancellation,
 			                                                 .Progress = FStageProgressReporter{ImageProgress, 0, 1}
 		                                                 },
-		                                                 [WeakThis, ImagePipeline, HeightmapSize = FIntPoint{
-			                                                 Heightmap.Width, Heightmap.Height
-		                                                 }, LandscapeSize = Actor->Resolution](
+		                                                 [WeakThis, ImagePipeline, HeightmapSize = Heightmap.Resolution, LandscapeSize = Actor->Resolution](
 			                                                 FImagePipeline::FResult& ImageResult)
 		                                                 {
 			                                                 check(IsInGameThread());

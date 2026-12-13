@@ -47,8 +47,8 @@ bool FBuildingPipeline::ReadPolygon(const OGRPolygon& Polygon, double UnitsToCm,
 FBuildingPipelineResult FBuildingPipeline::Run()
 {
 	// Run from a thread where the wrapper has already been initialized.
-	check(FModuleManager::Get().IsModuleLoaded("GDALWrapper"));
-	Dataset.Close();
+	check(FModuleManager::Get().IsModuleLoaded("GDALBridge"));
+	ClosePreparedDataset();
 	auto Fail = [](FName Code, const FString& Message)
 	{
 		return FBuildingPipelineResult{.Error = FBuildingPipelineError{.Code = Code, .Message = Message}};
@@ -69,9 +69,12 @@ FBuildingPipelineResult FBuildingPipeline::Run()
 	if (!FMath::IsFinite(UnitsToCm) || UnitsToCm <= 0.0)
 		return Fail(TEXT("InvalidTargetUnits"), TEXT("The target CRS must have finite positive linear units."));
 
+	FString DatasetPath{Params.FilePath};
+	if (const auto Error = PrepareOSM(DatasetPath); Error.IsSet())
+		return Fail(Error->Code, Error->Message);
 	Dataset = FVectorDataset{
 		static_cast<GDALDataset*>(GDALOpenEx(
-			TCHAR_TO_UTF8(*Params.FilePath), GDAL_OF_VECTOR | GDAL_OF_READONLY, nullptr, nullptr, nullptr))
+			TCHAR_TO_UTF8(*DatasetPath), GDAL_OF_VECTOR | GDAL_OF_READONLY, nullptr, nullptr, nullptr))
 	};
 	GDALDataset* Opened{Dataset.GetDataset()};
 	if (!Opened)

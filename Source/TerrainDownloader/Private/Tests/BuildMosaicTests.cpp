@@ -54,7 +54,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	TestEqual(TEXT("Second tile samples"), Samples[4], 20.0f);
 	TestTrue(TEXT("Uncovered area is nodata"), FMath::IsNaN(Samples[5]));
 	TestEqual(TEXT("Third tile samples"), Samples[8], 30.0f);
-    TestFalse(TEXT("Close borrowed mosaic"), Mosaic.Close().IsSet());
+    TestTrue(TEXT("Close borrowed mosaic"), Mosaic.Close());
     TestTrue(TEXT("Closing mosaic leaves source alive"), Tiles[0].Raster.GetDataset() == FirstSource);
     float SourcePixel{};
     TestTrue(TEXT("Source remains readable after mosaic closes"), GDALRasterIO(GDALGetRasterBand(FirstSource, 1), GF_Read,

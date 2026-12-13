@@ -2,9 +2,9 @@
 
 using UnrealBuildTool;
 
-public class GDALWrapper : ModuleRules
+public class GDALBridge : ModuleRules
 {
-	public GDALWrapper(ReadOnlyTargetRules target) : base(target)
+	public GDALBridge(ReadOnlyTargetRules target) : base(target)
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		

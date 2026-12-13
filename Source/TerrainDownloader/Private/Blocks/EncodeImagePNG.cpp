@@ -41,9 +41,9 @@ FImagePipeline::FResult FImagePipeline::EncodeImagePNG(const FBlockContext& Cont
 		                                         }, &Cancellation))
 	};
 	const bool bCreated{PNG.GetDataset() != nullptr};
-	const auto CloseError = PNG.Close();
+	const bool bClosed = PNG.Close();
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!bCreated || CloseError.IsSet())
+	if (!bCreated || !bClosed)
 		return FResult::Failure({.Code = TEXT("PNGWriteFailed"), .Message = TEXT("Cannot save the imagery PNG.")});
 	bComplete = true;
 	this->Imagery.Emplace(FImageryResult{

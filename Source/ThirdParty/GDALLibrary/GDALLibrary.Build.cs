@@ -8,7 +8,7 @@ public class GDALLibrary : ModuleRules
 	public GDALLibrary(ReadOnlyTargetRules target) : base(target)
 	{
 		// This module describes a prebuilt SDK; Unreal does not compile GDAL's source code.
-		// GDALWrapper is the Unreal runtime module responsible for loading and initializing it.
+		// GDALBridge is the Unreal runtime module responsible for loading and initializing it.
 		Type = ModuleType.External;
 		// Expose headers
 		PublicSystemIncludePaths.Add("$(ModuleDir)/Public");
@@ -31,7 +31,7 @@ public class GDALLibrary : ModuleRules
 			
 			// GDAL/PROJ read these resources through native file APIs rather than Unreal's pak system.
 			// NonUFS keeps gdal/* and proj/* (especially proj.db) as loose files in packaged builds.
-			// GDALWrapper.cpp resolves these same plugin-relative locations during startup.
+			// GDALBridge.cpp resolves these same plugin-relative locations during startup.
 			var dataDirectory = Path.Combine(PluginDirectory, "Resources", "GDAL");
 			foreach (var dataFile in Directory.GetFiles(dataDirectory, "*", SearchOption.AllDirectories))
 			{

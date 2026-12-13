@@ -6,7 +6,7 @@ public class TerrainDownloader : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine"]);
+		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine", "GDALBridge"]);
 
 		// Keep HTTP, service metadata parsing, and raster processing behind this module's API.
 		PrivateDependencyModuleNames.AddRange(
@@ -18,7 +18,6 @@ public class TerrainDownloader : ModuleRules
 				"LandscapeEditor",
 				"Foliage",
 				"UnrealEd",
-				"GDALWrapper",
 				"GDALLibrary"
 			]
 		);

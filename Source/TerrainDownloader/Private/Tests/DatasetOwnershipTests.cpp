@@ -63,7 +63,9 @@ bool FDatasetOwnershipTest::RunTest(const FString&)
 		TestTrue(TEXT("Assigning an empty owner releases ownership"), Replaced == TArray<int32>({1, 2}));
 		TestNull(TEXT("Released dataset is null"), Owner.GetDataset());
 	}
-	CheckMoves.operator()<FRasterDataset>();
+	CheckMoves.operator()<FGDALDataset>();
+    CheckMoves.operator()<FRasterDataset>();
+    static_assert(std::is_base_of_v<FGDALDataset, FRasterDataset>);
 
     TArray<int32> Closed{};
     {

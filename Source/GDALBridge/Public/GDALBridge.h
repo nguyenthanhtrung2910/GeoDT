@@ -4,7 +4,7 @@
 
 #include "Modules/ModuleManager.h"
 
-class FGDALWrapperModule : public IModuleInterface
+class FGDALBridgeModule : public IModuleInterface
 {
 public:
 

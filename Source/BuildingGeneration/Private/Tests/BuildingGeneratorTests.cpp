@@ -26,9 +26,9 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	FHeightMapResult Heightmap{
 		.Bounds = FGeoBounds{.CoordinateReferenceSystem = TEXT("EPSG:3857"),
 			.MinX = 111300.0, .MinY = 111300.0, .MaxX = 111584.0, .MaxY = 111580.0},
-		.Width = 71, .Height = 70, .MinElevationMeters = 0.0, .MaxElevationMeters = 100.0};
-	for (int32 Y = 0; Y < Heightmap.Height; ++Y)
-		for (int32 X = 0; X < Heightmap.Width; ++X)
+		.Resolution = FIntPoint{71, 70}, .MinElevationMeters = 0.0, .MaxElevationMeters = 100.0};
+	for (int32 Y = 0; Y < Heightmap.Resolution.Y; ++Y)
+		for (int32 X = 0; X < Heightmap.Resolution.X; ++X)
 			Heightmap.HeightData.Add(static_cast<uint16>(32768 + X * 50 + Y * 20));
 	if (!TestFalse(TEXT("Spawn terrain"), Terrain->SpawnLandscape(Heightmap).IsSet()))
 		return false;

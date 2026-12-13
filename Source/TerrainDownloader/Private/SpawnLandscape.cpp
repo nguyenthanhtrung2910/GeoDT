@@ -21,7 +21,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 		return FImagePipelineError{
 			.Code = TEXT("InvalidLandscapeWorld"), .Message = TEXT("Landscape creation requires an editor world.")
 		};
-	if (Heightmap.Width < 2 || Heightmap.Height < 2 || static_cast<int64>(Heightmap.Width) * Heightmap.Height !=
+	if (Heightmap.Resolution.X < 2 || Heightmap.Resolution.Y < 2 || static_cast<int64>(Heightmap.Resolution.X) * Heightmap.Resolution.Y !=
 		Heightmap.HeightData.Num())
 		return FImagePipelineError{
 			.Code = TEXT("InvalidHeightBuffer"),
@@ -47,8 +47,8 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	// Bounds are outer pixel edges. Preserve native sample spacing when fitting the layout.
 	// Only the actor scale converts source CRS units to Unreal centimeters.
 	const FVector Scale(
-		(Heightmap.Bounds.MaxX - Heightmap.Bounds.MinX) / Heightmap.Width * UnitsToCm,
-		(Heightmap.Bounds.MaxY - Heightmap.Bounds.MinY) / Heightmap.Height * UnitsToCm,
+		(Heightmap.Bounds.MaxX - Heightmap.Bounds.MinX) / Heightmap.Resolution.X * UnitsToCm,
+		(Heightmap.Bounds.MaxY - Heightmap.Bounds.MinY) / Heightmap.Resolution.Y * UnitsToCm,
 		HeightRangeMeters * 100.0 * LANDSCAPE_INV_ZSCALE / 65534.0);
 	// UInt16 samples 1..65535 span 65534 steps; zero is reserved for missing data.
 	if (Scale.ContainsNaN() || Scale.X <= 0 || Scale.Y <= 0 || Scale.Z <= 0)
@@ -60,7 +60,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	int32 QuadsPerSection = 63;
 	int32 SectionsPerComponent = 1;
 	FIntPoint Components;
-	FLandscapeImportHelper::ChooseBestComponentSizeForImport(Heightmap.Width, Heightmap.Height,
+	FLandscapeImportHelper::ChooseBestComponentSizeForImport(Heightmap.Resolution.X, Heightmap.Resolution.Y,
 	                                                         QuadsPerSection, SectionsPerComponent, Components);
 	const int64 QuadsPerComponent = static_cast<int64>(QuadsPerSection) * SectionsPerComponent;
 	if (bTrimPadding && QuadsPerComponent > 0)
@@ -73,8 +73,8 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 			const int64 Remove = FMath::DivideAndRoundUp(Gap, QuadsPerComponent);
 			return static_cast<int32>(FMath::Max<int64>(static_cast<int64>(Count) - Remove, 1));
 		};
-		Components.X = Trim(Components.X, Heightmap.Width);
-		Components.Y = Trim(Components.Y, Heightmap.Height);
+		Components.X = Trim(Components.X, Heightmap.Resolution.X);
+		Components.Y = Trim(Components.Y, Heightmap.Resolution.Y);
 	}
 	const int64 Width = static_cast<int64>(Components.X) * QuadsPerComponent + 1;
 	const int64 Height = static_cast<int64>(Components.Y) * QuadsPerComponent + 1;
@@ -87,7 +87,7 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	TArray<uint16> Heights;
 	// Center the image: extend edges for larger layouts, crop edges for smaller ones.
 	FLandscapeImportHelper::TransformHeightmapImportData(Heightmap.HeightData, Heights,
-	                                                     FLandscapeImportResolution(Heightmap.Width, Heightmap.Height),
+	                                                     FLandscapeImportResolution(Heightmap.Resolution.X, Heightmap.Resolution.Y),
 	                                                     FLandscapeImportResolution(Width, Height),
 	                                                     ELandscapeImportTransformType::ExpandCentered);
 	if (Heights.Num() != Width * Height)
@@ -144,11 +144,11 @@ TOptional<FImagePipelineError> ALandscapeGenerator::SpawnLandscape(const FHeight
 	// ExpandCentered places the original sample grid at the centered integer offset.
 	GeographicToLandscape = FTransform{
 		FQuat::Identity,
-		FVector{static_cast<double>((Width - Heightmap.Width) / 2),
-			static_cast<double>((Height - Heightmap.Height) / 2), 0.0},
+		FVector{static_cast<double>((Width - Heightmap.Resolution.X) / 2),
+			static_cast<double>((Height - Heightmap.Resolution.Y) / 2), 0.0},
 		FVector{1.0 / Scale.X, 1.0 / Scale.Y, 1.0}};
 	Resolution = FIntPoint{static_cast<int32>(Width), static_cast<int32>(Height)};
-	HeightmapResolution = FIntPoint{Heightmap.Width, Heightmap.Height};
+	HeightmapResolution = Heightmap.Resolution;
 	MinElevationMeters = Heightmap.MinElevationMeters;
 	MaxElevationMeters = Heightmap.MaxElevationMeters;
 	return {};

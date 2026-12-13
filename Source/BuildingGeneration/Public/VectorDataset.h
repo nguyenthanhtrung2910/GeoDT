@@ -4,7 +4,7 @@
 
 class GDALDataset;
 
-// Move-only owner of a vector dataset. GDALWrapper must outlive this owner.
+// Move-only owner of a vector dataset. GDALBridge must outlive this owner.
 class BUILDINGGENERATION_API FVectorDataset
 {
 public:

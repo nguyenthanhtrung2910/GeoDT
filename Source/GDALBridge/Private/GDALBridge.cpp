@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "GDALWrapper.h"
+#include "GDALBridge.h"
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
@@ -13,9 +13,9 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_srs_api.h"
 THIRD_PARTY_INCLUDES_END
 
-DEFINE_LOG_CATEGORY_STATIC(LogGDALWrapper, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogGDALBridge, Log, All);
 
-void FGDALWrapperModule::StartupModule()
+void FGDALBridgeModule::StartupModule()
 {
 	const FString BaseDir = IPluginManager::Get().FindPlugin("GeoSim")->GetBaseDir();
 	const FString LibraryDir = FPaths::ConvertRelativePathToFull(
@@ -28,7 +28,7 @@ void FGDALWrapperModule::StartupModule()
 	if (!GDALLibraryHandle)
 	{
 		FPlatformProcess::PopDllDirectory(*LibraryDir);
-		UE_LOG(LogGDALWrapper, Error, TEXT("Failed to load GDAL from %s; check its dependent DLLs."), *LibraryPath);
+		UE_LOG(LogGDALBridge, Error, TEXT("Failed to load GDAL from %s; check its dependent DLLs."), *LibraryPath);
 		return;
 	}
 	FPlatformProcess::PopDllDirectory(*LibraryDir);
@@ -41,7 +41,7 @@ void FGDALWrapperModule::StartupModule()
 	if (!IFileManager::Get().DirectoryExists(*GdalDataDir)
 		|| !IFileManager::Get().FileExists(*FPaths::Combine(ProjDataDir, TEXT("proj.db"))))
 	{
-		UE_LOG(LogGDALWrapper, Error, TEXT("Missing GDAL/PROJ runtime data under %s"), *DataDir);
+		UE_LOG(LogGDALBridge, Error, TEXT("Missing GDAL/PROJ runtime data under %s"), *DataDir);
 		return;
 	}
 	CPLSetConfigOption("GDAL_DATA", TCHAR_TO_UTF8(*GdalDataDir));
@@ -51,11 +51,11 @@ void FGDALWrapperModule::StartupModule()
 	// Register the available raster and vector drivers after configuring resource paths.
 	GDALAllRegister();
 
-	UE_LOG(LogGDALWrapper, Log, TEXT("Initialized GDAL %s with %d drivers."),
+	UE_LOG(LogGDALBridge, Log, TEXT("Initialized GDAL %s with %d drivers."),
 		UTF8_TO_TCHAR(GDALVersionInfo("RELEASE_NAME")), GDALGetDriverCount());
 }
 
-void FGDALWrapperModule::ShutdownModule()
+void FGDALBridgeModule::ShutdownModule()
 {
 	if (GDALLibraryHandle)
 	{
@@ -68,4 +68,4 @@ void FGDALWrapperModule::ShutdownModule()
 	}
 }
 
-IMPLEMENT_MODULE(FGDALWrapperModule, GDALWrapper)
+IMPLEMENT_MODULE(FGDALBridgeModule, GDALBridge)

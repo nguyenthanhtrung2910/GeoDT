@@ -62,44 +62,6 @@ TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS
 	return {};
 }
 
-FRasterDataset::~FRasterDataset()
-{
-	CloseDataset();
-}
-
-void FRasterDataset::CloseDataset()
-{
-	Close();
-}
-
-TOptional<FImagePipelineError> FRasterDataset::Close()
-{
-	GDALDataset* Dataset{OwnedDataset};
-	OwnedDataset = nullptr;
-	if (Dataset && GDALClose(Dataset) != CE_None)
-		return FImagePipelineError{
-			.Code = TEXT("DatasetCloseFailed"), .Message = TEXT("Cannot finalize the GDAL dataset.")
-		};
-	return {};
-}
-
-FRasterDataset::FRasterDataset(FRasterDataset&& Other) noexcept
-	: OwnedDataset(Other.OwnedDataset)
-{
-	Other.OwnedDataset = nullptr;
-}
-
-FRasterDataset& FRasterDataset::operator=(FRasterDataset&& Other) noexcept
-{
-	if (this != &Other)
-	{
-		CloseDataset();
-		OwnedDataset = Other.OwnedDataset;
-		Other.OwnedDataset = nullptr;
-	}
-	return *this;
-}
-
 bool FGeoArea::IsValid() const
 {
 	return !CoordinateReferenceSystem.TrimStartAndEnd().IsEmpty()
@@ -124,36 +86,38 @@ bool FGeoBounds::IsValid() const
 
 bool FRasterDataset::SetPointSamples()
 {
-	return OwnedDataset && GDALSetMetadataItem(OwnedDataset, "AREA_OR_POINT", "Point", nullptr) == CE_None;
+    auto* Dataset = GetDataset();
+    return Dataset && GDALSetMetadataItem(Dataset, "AREA_OR_POINT", "Point", nullptr) == CE_None;
 }
 
 bool FRasterDataset::CopyAreaOrPoint(const FRasterDataset& Source) const
 {
-	return OwnedDataset && Source.OwnedDataset && GDALSetMetadataItem(OwnedDataset,
-	                                                                  "AREA_OR_POINT",
-	                                                                  GDALGetMetadataItem(
-		                                                                  Source.OwnedDataset, "AREA_OR_POINT",
-		                                                                  nullptr), nullptr) == CE_None;
+    // GDAL's metadata APIs use mutable C handles even when reading the source.
+    auto* Dataset = const_cast<GDALDataset*>(GetDataset());
+    auto* SourceDataset = const_cast<GDALDataset*>(Source.GetDataset());
+    return Dataset && SourceDataset && GDALSetMetadataItem(Dataset, "AREA_OR_POINT",
+        GDALGetMetadataItem(SourceDataset, "AREA_OR_POINT", nullptr), nullptr) == CE_None;
 }
 
 TImagePipelineResult<FGeoBounds> FRasterDataset::GetBounds() const
 {
 	using FResult = TImagePipelineResult<FGeoBounds>;
+    auto* Dataset = const_cast<GDALDataset*>(GetDataset());
 	double Transform[6];
-	if (!OwnedDataset || !GDALGetSpatialRef(OwnedDataset)
-		|| GDALGetGeoTransform(OwnedDataset, Transform) != CE_None)
+	if (!Dataset || !GDALGetSpatialRef(Dataset)
+		|| GDALGetGeoTransform(Dataset, Transform) != CE_None)
 		return FResult::Failure({
 			.Code = TEXT("MissingGeoreference"),
 			.Message = TEXT("Bounds require a dataset with a CRS and geotransform.")
 		});
-	const int32 Width = GDALGetRasterXSize(OwnedDataset);
-	const int32 Height = GDALGetRasterYSize(OwnedDataset);
+	const int32 Width = GDALGetRasterXSize(Dataset);
+	const int32 Height = GDALGetRasterYSize(Dataset);
 	if (Width <= 0 || Height <= 0)
 		return FResult::Failure({
 			.Code = TEXT("InvalidRasterSize"), .Message = TEXT("Bounds require nonempty raster dimensions.")
 		});
 	FGeoBounds Result;
-	Result.CoordinateReferenceSystem = UTF8_TO_TCHAR(GDALGetProjectionRef(OwnedDataset));
+	Result.CoordinateReferenceSystem = UTF8_TO_TCHAR(GDALGetProjectionRef(Dataset));
 	// Include every corner so rotated and sheared geotransforms are handled too.
 	const double PixelX[] = {0, static_cast<double>(Width), 0, static_cast<double>(Width)};
 	const double PixelY[] = {0, 0, static_cast<double>(Height), static_cast<double>(Height)};
@@ -185,6 +149,3 @@ TImagePipelineResult<FGeoBounds> FRasterDataset::GetBounds() const
 	return FResult::Success(MoveTemp(Result));
 }
 
-FRasterDataset::FRasterDataset(GDALDataset* Dataset) : OwnedDataset{Dataset}
-{
-}

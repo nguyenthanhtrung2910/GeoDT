@@ -162,16 +162,15 @@ FImagePipeline::FResult FImagePipeline::EncodeHeightmapPNG(const FBlockContext& 
 				}, &Cancellation))
 		};
 		const bool bCreated{PNG.GetDataset() != nullptr};
-		const auto CloseError = PNG.Close();
+		const bool bClosed = PNG.Close();
 		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-		if (!bCreated || CloseError.IsSet())
+		if (!bCreated || !bClosed)
 			return FResult::Failure({
 				.Code = TEXT("PNGWriteFailed"), .Message = TEXT("Cannot save the encoded heightmap as PNG.")
 			});
 	}
 	Output.Bounds = Bounds.TakeOutput();
-	Output.Width = Width;
-	Output.Height = Height;
+	Output.Resolution = FIntPoint{Width, Height};
 	Context.Progress.Report(1.0, bSaveToFile
 		                             ? TEXT("Prepared height samples and saved PNG")
 		                             : TEXT("Prepared height samples in memory"));
