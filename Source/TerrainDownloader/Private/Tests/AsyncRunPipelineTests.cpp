@@ -1,17 +1,6 @@
 #include "AsyncRunPipelineTests.h"
 #if WITH_DEV_AUTOMATION_TESTS
 
-FTestImageBlock::FTestImageBlock(FImagePipeline& InPipeline, TSharedRef<FPipelineTestState, ESPMode::ThreadSafe> InState, bool bInFail, bool bInCancelAfter)
-    : IImagePipelineBlock{InPipeline}, State(InState), bFail(bInFail), bCancelAfter(bInCancelAfter) {}
-TImagePipelineResult<void> FTestImageBlock::Execute(const FBlockContext&) const
-{
-    using FResult = TImagePipelineResult<void>;
-    State->RanOnWorker.Store(!IsInGameThread());
-    if (bCancelAfter) State->Cancellation.Cancel();
-    if (bFail) return FResult::Failure({.Code = TEXT("TestFailure"), .Message = TEXT("Expected test failure")});
-    Pipeline.Heightmap.Emplace(FHeightMapResult{.Width = 42});
-    return FResult::Success();
-}
 FWaitForPipelineCompletion::FWaitForPipelineCompletion(TSharedRef<FPipelineTestState, ESPMode::ThreadSafe> InState, FAutomationTestBase* InTest)
     : State(InState), Test(InTest), Deadline(FPlatformTime::Seconds() + 15) {}
 bool FWaitForPipelineCompletion::Update()
@@ -24,27 +13,24 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAsyncRunPipelineTest, "GeoSim.Terrain.AsyncRun
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 bool FAsyncRunPipelineTest::RunTest(const FString&)
 {
-    for (int32 Case = 0; Case < 4; ++Case)
+    for (const bool bCancel : {false, true})
     {
         const auto State = MakeShared<FPipelineTestState, ESPMode::ThreadSafe>();
-        if (Case == 2) State->Cancellation.Cancel();
-        const EImagePipelineResultStatus Expected = Case >= 2 ? EImagePipelineResultStatus::Cancelled
-            : Case == 1 ? EImagePipelineResultStatus::Failure : EImagePipelineResultStatus::Success;
+        if (bCancel) State->Cancellation.Cancel();
         {
             const auto Pipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
-            Pipeline->Add(MakeUnique<FTestImageBlock>(*Pipeline, State, Case == 1, Case == 3));
+            Pipeline->Parameters.Tiles.Level = 31;
             Pipeline->AsyncRun({.Cancellation = State->Cancellation.GetToken()},
-                [this, State, Expected, Case, WeakPipeline = TWeakPtr<FImagePipeline, ESPMode::ThreadSafe>{Pipeline}](TImagePipelineResult<void>& Result)
+                [this, State, bCancel, WeakPipeline = TWeakPtr<FImagePipeline, ESPMode::ThreadSafe>{Pipeline}](FImagePipeline::FResult& Result)
                 {
                     ++State->Callbacks;
                     TestTrue(TEXT("Completion runs on game thread"), IsInGameThread());
-                    TestTrue(TEXT("Expected completion status"), Result.GetStatus() == Expected);
-                    TestTrue(TEXT("Run executes on worker or is skipped for pre-cancellation"), Case == 2 ? !State->RanOnWorker.Load() : State->RanOnWorker.Load());
-                    if (Result.GetStatus() == EImagePipelineResultStatus::Success) TestEqual(TEXT("Output delivered"), WeakPipeline.Pin()->Heightmap->Width, 42);
-                    if (Result.GetStatus() == EImagePipelineResultStatus::Failure) TestEqual(TEXT("Error delivered"), Result.GetError().Code, FName(TEXT("TestFailure")));
+                    TestTrue(TEXT("Pipeline retained until completion"), WeakPipeline.IsValid());
+                    TestTrue(TEXT("Expected status"), Result.GetStatus() == (bCancel ? EImagePipelineResultStatus::Cancelled : EImagePipelineResultStatus::Failure));
+                    if (!bCancel) TestEqual(TEXT("Stage error propagated"), Result.GetError().Code, FName{TEXT("InvalidTileSettings")});
                 });
-            TestEqual(TEXT("Completion is deferred until a later tick"), State->Callbacks, 0);
-        } // Caller drops its pipeline reference immediately; the async job retains it.
+            TestEqual(TEXT("Completion deferred until next tick"), State->Callbacks, 0);
+        }
         ADD_LATENT_AUTOMATION_COMMAND(FWaitForPipelineCompletion(State, this));
     }
     return true;

@@ -1,5 +1,4 @@
 #include "Pipeline/ImagePipeline.h"
-#include "Blocks/DownloadTiles.h"
 #include "Async/Async.h"
 #include "HAL/PlatformTLS.h"
 #if WITH_DEV_AUTOMATION_TESTS
@@ -75,7 +74,7 @@ bool FDownloadTilesTest::RunTest(const FString&)
     auto BlockingFuture = Async(EAsyncExecution::Thread,
         [BlockingPipeline, BlockingURL, Token = BlockingCancellation.GetToken()]()
         {
-            return FDownloadTiles{*BlockingPipeline, FDownloadParams{.ServiceUrl = BlockingURL}}.Execute({Token, {}});
+            return [&]() { (*BlockingPipeline).Parameters.Download = FDownloadParams{.ServiceUrl = BlockingURL}; return (*BlockingPipeline).DownloadTiles({Token, {}}); }();
         });
     if (!TestTrue(TEXT("HTTP pipeline completes without game-thread ticks"),
         BlockingFuture.WaitFor(FTimespan::FromSeconds(10))))
@@ -108,7 +107,7 @@ bool FDownloadTilesTest::RunTest(const FString&)
         FTerrainCancellationSource Cancellation;
         auto Future = Async(EAsyncExecution::ThreadPool, [Pipeline, Settings, Token = Cancellation.GetToken()]()
         {
-            return FDownloadTiles{*Pipeline, Settings}.Execute({Token, {}});
+            return [&]() { (*Pipeline).Parameters.Download = Settings; return (*Pipeline).DownloadTiles({Token, {}}); }();
         });
         ADD_LATENT_AUTOMATION_COMMAND(FCheckTileDownload(MoveTemp(Future), this, Pipeline, Expected, Count, Cancellation, bCancel));
     };

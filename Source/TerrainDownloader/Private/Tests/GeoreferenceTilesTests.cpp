@@ -1,5 +1,4 @@
 #include "Pipeline/ImagePipeline.h"
-#include "Blocks/GeoreferenceTiles.h"
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
 THIRD_PARTY_INCLUDES_START
@@ -19,7 +18,7 @@ bool FGeoreferenceTilesTest::RunTest(const FString&)
 	if (!TestNotNull(TEXT("Fixture dataset"), Tile.Raster.GetDataset())) return false;
 	GDALDataset* Original = Tile.Raster.GetDataset();
 	FGeoreferenceParams TilesPipelineGeoreferenceSettings = FGeoreferenceParams{.PixelLayout = ETilePixelLayout::ImagePixels};
-	TestTrue(TEXT("Georeference in place"), FGeoreferenceTiles{TilesPipeline, TilesPipelineGeoreferenceSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Success);
+	TestTrue(TEXT("Georeference in place"), [&]() { TilesPipeline.Parameters.Georeference = TilesPipelineGeoreferenceSettings; return TilesPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Success);
 	TestTrue(TEXT("Same dataset retained"), Tile.Raster.GetDataset() == Original);
 	TestEqual(TEXT("ID retained"), Tile.Id.Column, 10000);
 	double Transform[6]{};
@@ -27,16 +26,16 @@ bool FGeoreferenceTilesTest::RunTest(const FString&)
 	TestEqual(TEXT("Exact zoom-derived resolution"), Transform[1], 40075016.685578488 / 16384 / 256);
 	TestEqual(TEXT("Normal pixels have no padding"), Tile.Raster.GetBounds().TakeOutput().MinX, Transform[0]);
 	Tile.Id.Level = -1;
-	TestTrue(TEXT("Invalid tile ID rejected"), FGeoreferenceTiles{TilesPipeline, TilesPipelineGeoreferenceSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Invalid tile ID rejected"), [&]() { TilesPipeline.Parameters.Georeference = TilesPipelineGeoreferenceSettings; return TilesPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
 	TestTrue(TEXT("Failure retains dataset ownership"), Tile.Raster.GetDataset() == Original);
 	Tile.Id.Level = 14;
 	FTerrainCancellationSource Cancellation{};
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation reported"), FGeoreferenceTiles{TilesPipeline, TilesPipelineGeoreferenceSettings}.Execute({.Cancellation = Cancellation.GetToken()}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation reported"), [&]() { TilesPipeline.Parameters.Georeference = TilesPipelineGeoreferenceSettings; return TilesPipeline.GeoreferenceTiles({.Cancellation = Cancellation.GetToken()}); }().GetStatus() == EImagePipelineResultStatus::Cancelled);
 	FImagePipeline MissingPipeline{};
     auto& Missing = MissingPipeline.Tiles;
 	Missing.Emplace();
-	TestTrue(TEXT("Georeferencing requires opened data"), FGeoreferenceTiles{MissingPipeline}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Georeferencing requires opened data"), [&]() { MissingPipeline.Parameters.Georeference = FGeoreferenceParams{}; return MissingPipeline.GeoreferenceTiles({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
 	return true;
 }
 #endif

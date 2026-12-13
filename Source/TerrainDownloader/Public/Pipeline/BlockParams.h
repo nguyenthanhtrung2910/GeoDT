@@ -56,12 +56,20 @@ struct FCropParams
 
 struct FPNGParams
 {
-	// Always return height samples; optionally also serialize them to a PNG file.
+	// Heightmap encoding always returns samples and saves only when enabled.
+	// Imagery encoding ignores this flag and always saves to FilePath.
 	bool bSaveToFile = true;
 	FString FilePath;
 };
 
-struct FImagePNGParams
+// Parameters for every fixed stage, copied from the preset by Configure().
+struct FImagePipelineParams
 {
-	FString FilePath;
+    FTileParams Tiles;
+    FDownloadParams Download;
+    FGeoreferenceParams Georeference;
+    FBuildMosaicParams Mosaic;
+    FCropParams Crop;
+    FPNGParams PNG;
+    bool bImagery = false;
 };

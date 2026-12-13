@@ -1,4 +1,3 @@
-#include "Blocks/PlanTiles.h"
 #include "Pipeline/ImagePipeline.h"
 
 #include <limits>
@@ -10,13 +9,10 @@ namespace
 	constexpr double WorldHalf = 20037508.342789244;
 }
 
-FPlanTiles::FPlanTiles(FImagePipeline& InPipeline, FTileParams InParams)
-	: IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)}
+TImagePipelineResult<void> FImagePipeline::PlanTiles(const FBlockContext& Context)
 {
-}
-
-TImagePipelineResult<void> FPlanTiles::Execute(const FBlockContext& Context) const
-{
+    // PlanTiles stage: settings are owned by this pipeline.
+    const auto& Params = Parameters.Tiles;
 	using FResult = TImagePipelineResult<void>;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Params.Level < 0 || Params.Level > 30)
@@ -50,15 +46,15 @@ TImagePipelineResult<void> FPlanTiles::Execute(const FBlockContext& Context) con
 		}
 	}
 	Context.Progress.Report(1.0, TEXT("Created tile IDs"));
-	Pipeline.Tiles = MoveTemp(TileIds);
+	this->Tiles = MoveTemp(TileIds);
 	return FResult::Success();
 }
 
-TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)
+TImagePipelineResult<FTileRange> FImagePipeline::CalculateTileRange(const FGeoBounds& Bounds, const int32 Zoom)
 {
-	using FResult = TImagePipelineResult<FTileRange>;
+	using FRangeResult = TImagePipelineResult<FTileRange>;
 	if (!Bounds.IsValid() || Zoom < 0 || Zoom > 30)
-		return FResult::Failure({
+		return FRangeResult::Failure({
 			.Code = TEXT("InvalidTileRequest"), .Message = TEXT("Valid EPSG:3857 bounds and zoom 0..30 are required.")
 		});
 
@@ -67,7 +63,7 @@ TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds
 	const double MaxX = FMath::Min(Bounds.MaxX, WorldHalf);
 	const double MaxY = FMath::Min(Bounds.MaxY, WorldHalf);
 	if (MinX >= MaxX || MinY >= MaxY)
-		return FResult::Failure({
+		return FRangeResult::Failure({
 			.Code = TEXT("OutsideCoverage"), .Message = TEXT("Bounds do not intersect the Slippy world square.")
 		});
 
@@ -97,5 +93,5 @@ TImagePipelineResult<FTileRange> FPlanTiles::CalculateTileRange(const FGeoBounds
 	// A sub-pixel-width area can collapse to one boundary at floating-point precision.
 	Range.MaxColumn = FMath::Max(Range.MinColumn, Range.MaxColumn);
 	Range.MaxRow = FMath::Max(Range.MinRow, Range.MaxRow);
-	return FResult::Success(Range);
+	return FRangeResult::Success(Range);
 }

@@ -1,4 +1,3 @@
-#include "Blocks/BuildMosaic.h"
 #include "Pipeline/ImagePipeline.h"
 #include "Misc/ScopeExit.h"
 
@@ -8,15 +7,12 @@ THIRD_PARTY_INCLUDES_START
 #include "cpl_error.h"
 THIRD_PARTY_INCLUDES_END
 
-FBuildMosaic::FBuildMosaic(FImagePipeline& InPipeline, FBuildMosaicParams InParams)
-	: IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)}
+TImagePipelineResult<void> FImagePipeline::BuildMosaic(const FBlockContext& Context)
 {
-}
-
-TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) const
-{
+	// BuildMosaic stage: settings are owned by this pipeline.
+	const auto& Params = Parameters.Mosaic;
 	using FResult = TImagePipelineResult<void>;
-	auto& Input = Pipeline.Tiles;
+	auto& Input = this->Tiles;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Input.IsEmpty())
 		return FResult::Failure({
@@ -45,7 +41,7 @@ TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) c
 				FCStringAnsi::Strcmp(Layout ? Layout : "Area", FirstLayout ? FirstLayout : "Area") != 0)
 				return FResult::Failure({
 					.Code = TEXT("MosaicPixelLayoutMismatch"),
-					.Message = TEXT("Mosaic inputs must have the same AREA_OR_POINT interpretation.")
+					.Message = TEXT("BuiltMosaic inputs must have the same AREA_OR_POINT interpretation.")
 				});
 		}
 		if (Params.NoDataPolicy == EMosaicNoDataPolicy::NaN)
@@ -88,20 +84,20 @@ TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) c
 	CPLErrorReset();
 	const GDALDatasetH Built = GDALBuildVRT("", Sources.Num(), Sources.GetData(), nullptr, Options, &UsageError);
 	const FString BuildError{UTF8_TO_TCHAR(CPLGetLastErrorMsg())};
-	FRasterDataset Mosaic{static_cast<GDALDataset*>(Built)};
+	FRasterDataset BuiltMosaic{static_cast<GDALDataset*>(Built)};
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!Mosaic.GetDataset() || UsageError)
+	if (!BuiltMosaic.GetDataset() || UsageError)
 		return FResult::Failure({
 			.Code = TEXT("MosaicBuildFailed"),
 			.Message = BuildError.IsEmpty()
 				           ? TEXT("Cannot build the VRT; GDAL provided no error details.")
 				           : FString::Printf(TEXT("Cannot build the VRT: %s"), *BuildError)
 		});
-	if (!Mosaic.CopyAreaOrPoint(Input[0].Raster))
+	if (!BuiltMosaic.CopyAreaOrPoint(Input[0].Raster))
 		return FResult::Failure({
 			.Code = TEXT("MosaicMetadataFailed"), .Message = TEXT("Cannot preserve the source AREA_OR_POINT metadata.")
 		});
 	Context.Progress.Report(1.0, TEXT("Built virtual raster mosaic"));
-	Pipeline.Mosaic = MoveTemp(Mosaic);
+	this->Mosaic = MoveTemp(BuiltMosaic);
 	return FResult::Success();
 }

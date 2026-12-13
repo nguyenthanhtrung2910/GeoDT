@@ -1,4 +1,3 @@
-#include "Blocks/PlanTiles.h"
 #include "Pipeline/ImagePipeline.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -12,8 +11,8 @@ bool FPlanTileOutputTest::RunTest(const FString&)
     FImagePipeline Pipeline{};
     FTileParams PipelineTilesSettings = FTileParams{.Level = 2,
         .Bounds = {.CoordinateReferenceSystem = TEXT("EPSG:4326"), .MinX = -90, .MinY = -45, .MaxX = 90, .MaxY = 45}};
-    Pipeline.Add(MakeUnique<FPlanTiles>(Pipeline, PipelineTilesSettings));
-    auto Result = Pipeline.Run({});
+    Pipeline.Parameters.Tiles = PipelineTilesSettings;
+    auto Result = Pipeline.PlanTiles({});
     if (!TestTrue(TEXT("Planning succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
     const auto& Tiles = Pipeline.Tiles;
     if (!TestEqual(TEXT("Four intersecting tiles"), Tiles.Num(), 4)) return false;
@@ -26,7 +25,7 @@ bool FPlanTileOutputTest::RunTest(const FString&)
     }
     FTerrainCancellationSource Cancellation;
     Cancellation.Cancel();
-    auto Cancelled = Pipeline.Run({.Cancellation = Cancellation.GetToken(), .Progress = {}});
+    auto Cancelled = Pipeline.PlanTiles({.Cancellation = Cancellation.GetToken(), .Progress = {}});
     TestEqual(TEXT("Cancellation preserves existing tiles"), Pipeline.Tiles.Num(), 4);
     TestTrue(TEXT("Cancelled result"), Cancelled.GetStatus() == EImagePipelineResultStatus::Cancelled);
     return true;

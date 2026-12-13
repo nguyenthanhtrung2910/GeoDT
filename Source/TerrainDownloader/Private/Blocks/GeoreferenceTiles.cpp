@@ -1,4 +1,3 @@
-#include "Blocks/GeoreferenceTiles.h"
 #include "Pipeline/ImagePipeline.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -6,32 +5,23 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-FGeoreferenceTiles::FGeoreferenceTiles(FImagePipeline& InPipeline, FGeoreferenceParams InParams)
-	: IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)}
+FImagePipeline::FResult FImagePipeline::GeoreferenceTiles(const FBlockContext& Context)
 {
+    // Georeferencing stage: derive each tile's CRS and transform from its ID.
+    if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+    for (int32 Index = 0; Index < Tiles.Num(); ++Index)
+    {
+        if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
+        FGeoBounds Bounds{};
+        double Span{};
+        if (auto Error = CalculateBoundsAndSpan(Bounds, Span, Tiles[Index].Id); Error.IsSet()) return FResult::Failure(Error.GetValue());
+        if (auto Error = AddGeoreference(Tiles[Index].Raster, Bounds, FVector2D{Span, Span}); Error.IsSet()) return FResult::Failure(Error.GetValue());
+        Context.Progress.Report(static_cast<double>(Index + 1) / Tiles.Num(), TEXT("Georeferenced tile"));
+    }
+    return FResult::Success();
 }
 
-TImagePipelineResult<void> FGeoreferenceTiles::Execute(const FBlockContext& Context) const
-{
-	using FResult = TImagePipelineResult<void>;
-	auto& Input = Pipeline.Tiles;
-	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	for (int32 Index = 0; Index < Input.Num(); ++Index)
-	{
-		if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-		FGeoBounds Bounds{};
-		double Span{};
-		if (auto Error = CalculateBoundsAndSpan(Bounds, Span, Input[Index].Id); Error.IsSet())
-			return FResult::Failure(Error.GetValue());
-		if (auto Error = AddGeoreference(Input[Index].Raster, Bounds, FVector2D{Span, Span}); Error.
-			IsSet())
-			return FResult::Failure(Error.GetValue());
-		Context.Progress.Report(static_cast<double>(Index + 1) / Input.Num(), TEXT("Georeferenced tile"));
-	}
-	return FResult::Success();
-}
-
-TOptional<FImagePipelineError> FGeoreferenceTiles::CalculateBoundsAndSpan(
+TOptional<FImagePipelineError> FImagePipeline::CalculateBoundsAndSpan(
 	FGeoBounds& Bounds, double& Span, const FElevationTileId& Id)
 {
 	if (Id.Level < 0 || Id.Level > 30 || Id.Column < 0 || Id.Row < 0
@@ -53,7 +43,7 @@ TOptional<FImagePipelineError> FGeoreferenceTiles::CalculateBoundsAndSpan(
 }
 
 
-TOptional<FImagePipelineError> FGeoreferenceTiles::AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds,
+TOptional<FImagePipelineError> FImagePipeline::AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds,
                                                                    const FVector2D& Span) const
 {
 	GDALDataset* Dataset{Raster.GetDataset()};
@@ -63,7 +53,7 @@ TOptional<FImagePipelineError> FGeoreferenceTiles::AddGeoreference(FRasterDatase
 		};
 	const int32 Width = GDALGetRasterXSize(Dataset);
 	const int32 Height = GDALGetRasterYSize(Dataset);
-	const bool bSharedEdge = Params.PixelLayout == ETilePixelLayout::SharedEdgeSamples;
+	const bool bSharedEdge = Parameters.Georeference.PixelLayout == ETilePixelLayout::SharedEdgeSamples;
 	if (Width < (bSharedEdge ? 2 : 1) || Height < (bSharedEdge ? 2 : 1))
 		return FImagePipelineError{
 			.Code = TEXT("InvalidRasterSize"),

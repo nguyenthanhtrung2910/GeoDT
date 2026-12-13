@@ -1,5 +1,4 @@
 #include "Pipeline/ImagePipeline.h"
-#include "Blocks/BuildMosaic.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -35,7 +34,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	Tiles.Add(MakeTile(2, 20));
 	Tiles.Add(MakeTile(6, 30)); // One missing sample column at X=5.
 	auto* FirstSource = Tiles[0].Raster.GetDataset();
-	auto Result = FBuildMosaic{TilesPipeline}.Execute({});
+	auto Result = [&]() { TilesPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return TilesPipeline.BuildMosaic({}); }();
 	if (!TestTrue(TEXT("Mosaic succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	TestTrue(TEXT("Successful mosaic leaves source ownership with caller"), Tiles[0].Raster.GetDataset() == FirstSource);
 	auto& Mosaic = TilesPipeline.Mosaic;
@@ -82,7 +81,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 		Images.Add(MoveTemp(Image));
 	}
 	FBuildMosaicParams ImagesPipelineMosaicSettings = FBuildMosaicParams{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource};
-	auto ImageryResult = FBuildMosaic{ImagesPipeline, ImagesPipelineMosaicSettings}.Execute({});
+	auto ImageryResult = [&]() { ImagesPipeline.Parameters.Mosaic = ImagesPipelineMosaicSettings; return ImagesPipeline.BuildMosaic({}); }();
 	if (!TestTrue(TEXT("Imagery mosaic succeeds"), ImageryResult.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto& Imagery = ImagesPipeline.Mosaic;
 	GDALDatasetH ImageDataset = Imagery.GetDataset();
@@ -113,7 +112,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 		TestTrue(TEXT("Fixture source NoData"), GDALSetRasterNoDataValue(GDALGetRasterBand(
 			Tile.Raster.GetDataset(), 1), -9999) == CE_None);
 	FBuildMosaicParams WithNoDataPipelineMosaicSettings = FBuildMosaicParams{.NoDataPolicy = EMosaicNoDataPolicy::PreserveSource};
-	auto Preserved = FBuildMosaic{WithNoDataPipeline, WithNoDataPipelineMosaicSettings}.Execute({});
+	auto Preserved = [&]() { WithNoDataPipeline.Parameters.Mosaic = WithNoDataPipelineMosaicSettings; return WithNoDataPipeline.BuildMosaic({}); }();
 	if (!TestTrue(TEXT("Source NoData mosaic succeeds"), Preserved.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	auto& PreservedMosaic = WithNoDataPipeline.Mosaic;
 	GDALRasterBandH PreservedBand = GDALGetRasterBand(PreservedMosaic.GetDataset(), 1);
@@ -129,7 +128,7 @@ bool FBuildMosaicTest::RunTest(const FString&)
 	MixedLayouts.Add(MakeTile(0, 10));
 	MixedLayouts.Add(MakeTile(2, 20));
 	GDALSetMetadataItem(MixedLayouts[1].Raster.GetDataset(), "AREA_OR_POINT", "Area", nullptr);
-	auto MixedResult = FBuildMosaic{MixedLayoutsPipeline}.Execute({});
+	auto MixedResult = [&]() { MixedLayoutsPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return MixedLayoutsPipeline.BuildMosaic({}); }();
 	TestTrue(TEXT("Mixed pixel layouts rejected"), MixedResult.GetStatus() == EImagePipelineResultStatus::Failure);
 	TestEqual(TEXT("Failed mosaic preserves caller ownership"), MixedLayouts.Num(), 2);
 	TestNotNull(TEXT("Failed mosaic preserves source dataset"), MixedLayouts[0].Raster.GetDataset());
@@ -142,17 +141,17 @@ bool FBuildMosaicTest::RunTest(const FString&)
     if (!TestTrue(TEXT("Byte fixture georeference"), GDALSetSpatialRef(ByteDataset, &CRS) == CE_None
         && GDALSetGeoTransform(ByteDataset, ByteTransform) == CE_None)) return false;
 
-	TestTrue(TEXT("NaN policy rejected for Byte imagery"), FBuildMosaic{ByteTilesPipeline}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("NaN policy rejected for Byte imagery"), [&]() { ByteTilesPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return ByteTilesPipeline.BuildMosaic({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
 	FImagePipeline EmptyTilesPipeline{};
     auto& EmptyTiles = EmptyTilesPipeline.Tiles;
-	TestTrue(TEXT("Empty input rejected"), FBuildMosaic{EmptyTilesPipeline}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Empty input rejected"), [&]() { EmptyTilesPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return EmptyTilesPipeline.BuildMosaic({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
 	FImagePipeline UnopenedPipeline{};
     auto& Unopened = UnopenedPipeline.Tiles;
 	Unopened.Emplace();
-	TestTrue(TEXT("Unopened input rejected"), FBuildMosaic{UnopenedPipeline}.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Unopened input rejected"), [&]() { UnopenedPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return UnopenedPipeline.BuildMosaic({}); }().GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), FBuildMosaic{EmptyTilesPipeline}.Execute({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), [&]() { EmptyTilesPipeline.Parameters.Mosaic = FBuildMosaicParams{}; return EmptyTilesPipeline.BuildMosaic({Cancellation.GetToken(), {}}); }().GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif

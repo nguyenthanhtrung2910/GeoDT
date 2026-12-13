@@ -2,12 +2,19 @@
 #include "Pipeline/BlockContext.h"
 #include "Async/Async.h"
 #include "Pipeline/ImagePipelineResult.h"
-#include "Pipeline/BlockIOs.h"
+#include "Pipeline/BlockParams.h"
 
-class IImagePipelineBlock;
+struct FTileRange
+{
+	int32 MinColumn = 0;
+	int32 MaxColumn = 0;
+	int32 MinRow = 0;
+	int32 MaxRow = 0;
+};
+
 class UImagePipelinePreset;
 
-// Owns named inputs, outputs and the blocks configured for a run.
+// Owns stage parameters and all intermediate/output data.
 class TERRAINDOWNLOADER_API FImagePipeline : public TSharedFromThis<FImagePipeline, ESPMode::ThreadSafe>
 {
 public:
@@ -27,13 +34,37 @@ public:
 	TOptional<FImageryResult> Imagery;
 
 	void Configure(const UImagePipelinePreset& Preset, bool bImagery);
-	void Add(TUniquePtr<IImagePipelineBlock> Block);
+	FImagePipelineParams Parameters{};
+	// Stage 1: PlanTiles.
+	FResult PlanTiles(const FBlockContext& Context);
+	// Stage 2: DownloadTiles.
+	FResult DownloadTiles(const FBlockContext& Context);
+	// Stage 3: OpenTiles.
+	FResult OpenTiles(const FBlockContext& Context);
+	// Stage 4: GeoreferenceTiles.
+	FResult GeoreferenceTiles(const FBlockContext& Context);
+	// Stage 5: BuildMosaic.
+	FResult BuildMosaic(const FBlockContext& Context);
+	// Stage 6: CropRaster.
+	FResult CropRaster(const FBlockContext& Context);
+	// Stage 7: EncodeHeightmapPNG.
+	FResult EncodeHeightmapPNG(const FBlockContext& Context);
+	FResult EncodeImagePNG(const FBlockContext& Context);
+
 	FResult Run(const FBlockContext& Context);
 	void AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion);
 
 private:
-	// Blocks are destroyed first, while all data they reference is still alive.
-	TArray<TUniquePtr<IImagePipelineBlock>> Blocks;
+	// Planning stage helper.
+	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& Bounds, int32 Zoom);
+	// Opening stage helper.
+	static TOptional<FImagePipelineError> PopulateRasterDataset(FRasterDataset& Raster, const FTile& Tile,
+	                                                            const FBlockContext& Context);
+	// Georeferencing stage helpers.
+	static TOptional<FImagePipelineError> CalculateBoundsAndSpan(FGeoBounds& Bounds, double& Span,
+	                                                             const FElevationTileId& Id);
+	TOptional<FImagePipelineError> AddGeoreference(FRasterDataset& Raster, const FGeoBounds& Bounds,
+	                                               const FVector2D& Span) const;
 };
 
 // Map a block's progress into its portion of the pipeline's progress.

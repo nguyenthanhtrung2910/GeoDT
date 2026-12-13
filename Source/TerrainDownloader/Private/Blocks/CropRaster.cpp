@@ -1,4 +1,3 @@
-#include "Blocks/CropRaster.h"
 #include "Pipeline/ImagePipeline.h"
 
 #include "Pipeline/BlockParams.h"
@@ -11,15 +10,12 @@ THIRD_PARTY_INCLUDES_START
 #include "ogr_spatialref.h"
 THIRD_PARTY_INCLUDES_END
 
-FCropRaster::FCropRaster(FImagePipeline& InPipeline, FCropParams InSettings)
-	: IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)}
+TImagePipelineResult<void> FImagePipeline::CropRaster(const FBlockContext& Context)
 {
-}
-
-TImagePipelineResult<void> FCropRaster::Execute(const FBlockContext& Context) const
-{
+    // CropRaster stage: settings are owned by this pipeline.
+    const auto& Settings = Parameters.Crop;
 	using FResult = TImagePipelineResult<void>;
-	auto& Input = Pipeline.Mosaic;
+	auto& Input = this->Mosaic;
 	// GDALTranslate and inspection APIs only read this source handle.
 	const GDALDatasetH Source = Input.GetDataset();
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -61,14 +57,14 @@ TImagePipelineResult<void> FCropRaster::Execute(const FBlockContext& Context) co
 		return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
 	}, &Cancellation);
 	int UsageError = FALSE;
-	const GDALDatasetH Cropped = GDALTranslate("", Source, Options, &UsageError);
-	FRasterDataset Crop = FRasterDataset{static_cast<GDALDataset*>(Cropped)};
+	const GDALDatasetH CroppedHandle = GDALTranslate("", Source, Options, &UsageError);
+	FRasterDataset Crop = FRasterDataset{static_cast<GDALDataset*>(CroppedHandle)};
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
-	if (!Cropped || UsageError)
+	if (!CroppedHandle || UsageError)
 		return FResult::Failure({
 			.Code = TEXT("CropFailed"), .Message = TEXT("Cannot crop the requested rectangle into a MEM dataset.")
 		});
 	Context.Progress.Report(1.0, TEXT("Cropped mosaic into memory"));
-	Pipeline.Cropped = MoveTemp(Crop);
+	this->Cropped = MoveTemp(Crop);
 	return FResult::Success();
 }

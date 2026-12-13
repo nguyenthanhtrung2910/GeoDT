@@ -1,5 +1,4 @@
 #include "Pipeline/ImagePipeline.h"
-#include "Blocks/EncodeHeightmapPNG.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Misc/AutomationTest.h"
@@ -36,8 +35,9 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 		/ TEXT("TerrainTests") / (FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".png")));
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*FilePath); };
 	FPNGParams PipelineHeightmapPNGSettings = {.FilePath = FilePath};
-    FEncodeHeightmapPNG Encoder{Pipeline, PipelineHeightmapPNGSettings};
-	auto Result = Encoder.Execute({});
+    auto& Encoder = Pipeline;
+    Encoder.Parameters.PNG = PipelineHeightmapPNGSettings;
+	auto Result = Encoder.EncodeHeightmapPNG({});
 	if (!TestTrue(TEXT("Encode succeeds"), Result.GetStatus() == EImagePipelineResultStatus::Success)) return false;
 	const auto Output = Pipeline.Heightmap.GetValue();
 	TestEqual(TEXT("Output width uses dataset dimensions"), Output.Width, 8);
@@ -64,7 +64,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 			TestEqual(TEXT("Height buffer matches saved PNG"), Output.HeightData[Index], Pixels[Index]);
 	const FString UnusedPath = FilePath + TEXT(".unused.png");
 	PipelineHeightmapPNGSettings = {.bSaveToFile = false, .FilePath = UnusedPath};
-    auto MemoryResult = FEncodeHeightmapPNG{Pipeline, PipelineHeightmapPNGSettings}.Execute({});
+    auto MemoryResult = [&]() { Pipeline.Parameters.PNG = PipelineHeightmapPNGSettings; return Pipeline.EncodeHeightmapPNG({}); }();
 	if (TestTrue(TEXT("Memory-only encoding succeeds"), MemoryResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		const auto& MemoryOutput = Pipeline.Heightmap.GetValue();
@@ -73,7 +73,7 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 		TestEqual(TEXT("Memory-only range retained"), MemoryOutput.MaxElevationMeters, Output.MaxElevationMeters);
 	}
 	PipelineHeightmapPNGSettings = {.bSaveToFile = false};
-	TestTrue(TEXT("Memory-only encoding needs no path"), FEncodeHeightmapPNG{Pipeline, PipelineHeightmapPNGSettings}.Execute({}).GetStatus() == EImagePipelineResultStatus::Success);
+	TestTrue(TEXT("Memory-only encoding needs no path"), [&]() { Pipeline.Parameters.PNG = PipelineHeightmapPNGSettings; return Pipeline.EncodeHeightmapPNG({}); }().GetStatus() == EImagePipelineResultStatus::Success);
 	int HasNoData = FALSE;
 	GDALGetRasterNoDataValue(Band, &HasNoData);
 	TestTrue(TEXT("No PNG transparency from NoData metadata"), HasNoData == FALSE);
@@ -100,8 +100,9 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 	GDALRasterBandH ConstantBand = GDALGetRasterBand(Constant.GetDataset(), 1);
 	TestTrue(TEXT("Fill constant height"), GDALFillRaster(ConstantBand, 42, 0) == CE_None);
 	FPNGParams ConstantPipelineHeightmapPNGSettings = {.FilePath = ConstantPath};
-    FEncodeHeightmapPNG ConstantEncoder{ConstantPipeline, ConstantPipelineHeightmapPNGSettings};
-	auto ConstantResult = ConstantEncoder.Execute({});
+    auto& ConstantEncoder = ConstantPipeline;
+    ConstantEncoder.Parameters.PNG = ConstantPipelineHeightmapPNGSettings;
+	auto ConstantResult = ConstantEncoder.EncodeHeightmapPNG({});
 	if (TestTrue(TEXT("Constant raster encodes"), ConstantResult.GetStatus() == EImagePipelineResultStatus::Success))
 	{
 		const auto& ConstantOutput = ConstantPipeline.Heightmap.GetValue();
@@ -118,14 +119,14 @@ bool FEncodeHeightmapPNGTest::RunTest(const FString&)
 		}
 	}
 	GDALSetRasterNoDataValue(ConstantBand, 42);
-	auto EmptyResult = ConstantEncoder.Execute({});
+	auto EmptyResult = ConstantEncoder.EncodeHeightmapPNG({});
 	if (TestTrue(TEXT("All NoData fails"), EmptyResult.GetStatus() == EImagePipelineResultStatus::Failure))
 		TestEqual(TEXT("No valid range error"), EmptyResult.GetError().Code, FName(TEXT("NoValidElevations")));
 	Crop.Close();
-	TestTrue(TEXT("Missing raster rejected"), Encoder.Execute({}).GetStatus() == EImagePipelineResultStatus::Failure);
+	TestTrue(TEXT("Missing raster rejected"), Encoder.EncodeHeightmapPNG({}).GetStatus() == EImagePipelineResultStatus::Failure);
 	FTerrainCancellationSource Cancellation;
 	Cancellation.Cancel();
-	TestTrue(TEXT("Cancellation honored"), Encoder.Execute({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
+	TestTrue(TEXT("Cancellation honored"), Encoder.EncodeHeightmapPNG({Cancellation.GetToken(), {}}).GetStatus() == EImagePipelineResultStatus::Cancelled);
 	return true;
 }
 #endif
