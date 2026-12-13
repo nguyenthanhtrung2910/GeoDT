@@ -6,10 +6,10 @@
 class TERRAINDOWNLOADER_API FOpenTiles : public IImagePipelineBlock
 {
 public:
-    explicit FOpenTiles(FImagePipeline& InPipeline);
-    virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
-	
+	explicit FOpenTiles(FImagePipeline& InPipeline);
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
+
 private:
-    static TOptional<FImagePipelineError> PopulateRasterDataset(FRasterDataset& Raster, const FTile& Tile,
-                                                                const FBlockContext& Context);
+	static TOptional<FImagePipelineError> PopulateRasterDataset(FRasterDataset& Raster, const FTile& Tile,
+	                                                            const FBlockContext& Context);
 };

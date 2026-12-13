@@ -7,10 +7,10 @@
 class TERRAINDOWNLOADER_API FBuildMosaic : public IImagePipelineBlock
 {
 public:
-
 	// The pipeline keeps source tiles alive until its mosaic closes.
 	explicit FBuildMosaic(FImagePipeline& InPipeline, FBuildMosaicParams InParams = {});
-	TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
+
 private:
-    FBuildMosaicParams Params;
+	FBuildMosaicParams Params;
 };

@@ -28,6 +28,7 @@ public:
 		Result.Output.Emplace(MoveTemp(Value));
 		return Result;
 	}
+
 	static TImagePipelineResult Failure(FImagePipelineError InError)
 	{
 		TImagePipelineResult Result;
@@ -35,9 +36,11 @@ public:
 		Result.Error.Emplace(MoveTemp(InError));
 		return Result;
 	}
+
 	static TImagePipelineResult Cancelled() { return TImagePipelineResult(); }
 
 	EImagePipelineResultStatus GetStatus() const { return Status; }
+
 	TValue TakeOutput()
 	{
 		check(Status == EImagePipelineResultStatus::Success && Output.IsSet());
@@ -45,6 +48,7 @@ public:
 		Output.Reset();
 		return Value;
 	}
+
 	const FImagePipelineError& GetError() const
 	{
 		check(Status == EImagePipelineResultStatus::Failure && Error.IsSet());
@@ -63,12 +67,31 @@ template <>
 class TImagePipelineResult<void>
 {
 public:
-    static TImagePipelineResult Success() { TImagePipelineResult Result{}; Result.Status = EImagePipelineResultStatus::Success; return Result; }
-    static TImagePipelineResult Failure(FImagePipelineError InError) { TImagePipelineResult Result{}; Result.Status = EImagePipelineResultStatus::Failure; Result.Error.Emplace(MoveTemp(InError)); return Result; }
-    static TImagePipelineResult Cancelled() { return TImagePipelineResult{}; }
-    EImagePipelineResultStatus GetStatus() const { return Status; }
-    const FImagePipelineError& GetError() const { check(Status == EImagePipelineResultStatus::Failure); return Error.GetValue(); }
+	static TImagePipelineResult Success()
+	{
+		TImagePipelineResult Result{};
+		Result.Status = EImagePipelineResultStatus::Success;
+		return Result;
+	}
+
+	static TImagePipelineResult Failure(FImagePipelineError InError)
+	{
+		TImagePipelineResult Result{};
+		Result.Status = EImagePipelineResultStatus::Failure;
+		Result.Error.Emplace(MoveTemp(InError));
+		return Result;
+	}
+
+	static TImagePipelineResult Cancelled() { return TImagePipelineResult{}; }
+	EImagePipelineResultStatus GetStatus() const { return Status; }
+
+	const FImagePipelineError& GetError() const
+	{
+		check(Status == EImagePipelineResultStatus::Failure);
+		return Error.GetValue();
+	}
+
 private:
-    EImagePipelineResultStatus Status = EImagePipelineResultStatus::Cancelled;
-    TOptional<FImagePipelineError> Error;
+	EImagePipelineResultStatus Status = EImagePipelineResultStatus::Cancelled;
+	TOptional<FImagePipelineError> Error;
 };

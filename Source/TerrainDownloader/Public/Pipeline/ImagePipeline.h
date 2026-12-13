@@ -11,29 +11,29 @@ class UImagePipelinePreset;
 class TERRAINDOWNLOADER_API FImagePipeline : public TSharedFromThis<FImagePipeline, ESPMode::ThreadSafe>
 {
 public:
-    using FResult = TImagePipelineResult<void>;
-    FImagePipeline();
-    ~FImagePipeline();
-    FImagePipeline(const FImagePipeline&) = delete;
-    FImagePipeline& operator=(const FImagePipeline&) = delete;
-    FImagePipeline(FImagePipeline&&) = delete;
-    FImagePipeline& operator=(FImagePipeline&&) = delete;
+	using FResult = TImagePipelineResult<void>;
+	FImagePipeline();
+	~FImagePipeline();
+	FImagePipeline(const FImagePipeline&) = delete;
+	FImagePipeline& operator=(const FImagePipeline&) = delete;
+	FImagePipeline(FImagePipeline&&) = delete;
+	FImagePipeline& operator=(FImagePipeline&&) = delete;
 
-    // Declaration order ensures cropped/mosaic datasets close before borrowed tiles.
-    TArray<FTile> Tiles;
-    FRasterDataset Mosaic;
-    FRasterDataset Cropped;
-    TOptional<FHeightMapResult> Heightmap;
-    TOptional<FImageryResult> Imagery;
+	// Declaration order ensures cropped/mosaic datasets close before borrowed tiles.
+	TArray<FTile> Tiles;
+	FRasterDataset Mosaic;
+	FRasterDataset Cropped;
+	TOptional<FHeightMapResult> Heightmap;
+	TOptional<FImageryResult> Imagery;
 
-    void Configure(const UImagePipelinePreset& Preset, bool bImagery);
-    void Add(TUniquePtr<IImagePipelineBlock> Block);
-    FResult Run(const FBlockContext& Context);
-    void AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion);
+	void Configure(const UImagePipelinePreset& Preset, bool bImagery);
+	void Add(TUniquePtr<IImagePipelineBlock> Block);
+	FResult Run(const FBlockContext& Context);
+	void AsyncRun(const FBlockContext& Context, TFunction<void(FResult&)> Completion);
 
 private:
-    // Blocks are destroyed first, while all data they reference is still alive.
-    TArray<TUniquePtr<IImagePipelineBlock>> Blocks;
+	// Blocks are destroyed first, while all data they reference is still alive.
+	TArray<TUniquePtr<IImagePipelineBlock>> Blocks;
 };
 
 // Map a block's progress into its portion of the pipeline's progress.

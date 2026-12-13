@@ -14,5 +14,5 @@ public:
 	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 
 private:
-    FDownloadParams Settings;
+	FDownloadParams Settings;
 };

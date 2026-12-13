@@ -11,5 +11,5 @@ public:
 	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
 
 private:
-    FCropParams Settings;
+	FCropParams Settings;
 };

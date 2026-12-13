@@ -8,9 +8,11 @@ THIRD_PARTY_INCLUDES_END
 
 FGeoBounds FGeoArea::ToBounds() const
 {
-	return {.CoordinateReferenceSystem = CoordinateReferenceSystem,
+	return {
+		.CoordinateReferenceSystem = CoordinateReferenceSystem,
 		.MinX = CenterX - HalfExtentX, .MinY = CenterY - HalfExtentY,
-		.MaxX = CenterX + HalfExtentX, .MaxY = CenterY + HalfExtentY};
+		.MaxX = CenterX + HalfExtentX, .MaxY = CenterY + HalfExtentY
+	};
 }
 
 TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS)
@@ -31,7 +33,7 @@ TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS
 		return FImagePipelineError{
 			.Code = TEXT("UnsupportedCRS"), .Message = TEXT("Bounds require geographic or projected horizontal CRSs.")
 		};
-	
+
 	Source.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	Target.SetAxisMappingStrategy(OAMS_TRADITIONAL_GIS_ORDER);
 	double ConvertedMinX{MinX};
@@ -44,7 +46,8 @@ TOptional<FImagePipelineError> FGeoBounds::ConvertToCRS(const FString& TargetCRS
 			OGRCreateCoordinateTransformation(&Source, &Target), &OCTDestroyCoordinateTransformation);
 		// Sample along the edges because transforming only corners can miss curved extrema.
 		if (!Transform || !Transform->TransformBounds(MinX, MinY, MaxX, MaxY,
-		                                              &ConvertedMinX, &ConvertedMinY, &ConvertedMaxX, &ConvertedMaxY, 21))
+		                                              &ConvertedMinX, &ConvertedMinY, &ConvertedMaxX, &ConvertedMaxY,
+		                                              21))
 			return FImagePipelineError{
 				.Code = TEXT("TransformationFailed"),
 				.Message = TEXT("Cannot express these bounds as one ordered rectangle in the target CRS.")
@@ -74,7 +77,9 @@ TOptional<FImagePipelineError> FRasterDataset::Close()
 	GDALDataset* Dataset{OwnedDataset};
 	OwnedDataset = nullptr;
 	if (Dataset && GDALClose(Dataset) != CE_None)
-		return FImagePipelineError{.Code = TEXT("DatasetCloseFailed"), .Message = TEXT("Cannot finalize the GDAL dataset.")};
+		return FImagePipelineError{
+			.Code = TEXT("DatasetCloseFailed"), .Message = TEXT("Cannot finalize the GDAL dataset.")
+		};
 	return {};
 }
 
@@ -125,53 +130,61 @@ bool FRasterDataset::SetPointSamples()
 bool FRasterDataset::CopyAreaOrPoint(const FRasterDataset& Source) const
 {
 	return OwnedDataset && Source.OwnedDataset && GDALSetMetadataItem(OwnedDataset,
-		"AREA_OR_POINT", GDALGetMetadataItem(Source.OwnedDataset, "AREA_OR_POINT", nullptr), nullptr) == CE_None;
+	                                                                  "AREA_OR_POINT",
+	                                                                  GDALGetMetadataItem(
+		                                                                  Source.OwnedDataset, "AREA_OR_POINT",
+		                                                                  nullptr), nullptr) == CE_None;
 }
 
 TImagePipelineResult<FGeoBounds> FRasterDataset::GetBounds() const
 {
-    using FResult = TImagePipelineResult<FGeoBounds>;
-    double Transform[6];
-    if (!OwnedDataset || !GDALGetSpatialRef(OwnedDataset)
-        || GDALGetGeoTransform(OwnedDataset, Transform) != CE_None)
-        return FResult::Failure({
-	        .Code = TEXT("MissingGeoreference"),
-	        .Message = TEXT("Bounds require a dataset with a CRS and geotransform.")
-        });
-    const int32 Width = GDALGetRasterXSize(OwnedDataset);
-    const int32 Height = GDALGetRasterYSize(OwnedDataset);
-    if (Width <= 0 || Height <= 0)
-        return FResult::Failure({
-	        .Code = TEXT("InvalidRasterSize"), .Message = TEXT("Bounds require nonempty raster dimensions.")
-        });
-    FGeoBounds Result;
-    Result.CoordinateReferenceSystem = UTF8_TO_TCHAR(GDALGetProjectionRef(OwnedDataset));
-    // Include every corner so rotated and sheared geotransforms are handled too.
-    const double PixelX[] = {0, static_cast<double>(Width), 0, static_cast<double>(Width)};
-    const double PixelY[] = {0, 0, static_cast<double>(Height), static_cast<double>(Height)};
-    for (int32 Index = 0; Index < 4; ++Index)
-    {
-        double X, Y;
-        GDALApplyGeoTransform(Transform, PixelX[Index], PixelY[Index], &X, &Y);
-        if (!FMath::IsFinite(X) || !FMath::IsFinite(Y))
-            return FResult::Failure({
-	            .Code = TEXT("InvalidRasterBounds"), .Message = TEXT("Raster corners must be finite.")
-            });
-        if (Index == 0) { Result.MinX = Result.MaxX = X; Result.MinY = Result.MaxY = Y; }
-        else
-        {
-            Result.MinX = FMath::Min(Result.MinX, X);
-            Result.MinY = FMath::Min(Result.MinY, Y);
-            Result.MaxX = FMath::Max(Result.MaxX, X);
-            Result.MaxY = FMath::Max(Result.MaxY, Y);
-        }
-    }
-    if (!Result.IsValid())
-        return FResult::Failure({
-	        .Code = TEXT("InvalidRasterBounds"), .Message = TEXT("Raster bounds must form a valid rectangle.")
-        });
-    return FResult::Success(MoveTemp(Result));
+	using FResult = TImagePipelineResult<FGeoBounds>;
+	double Transform[6];
+	if (!OwnedDataset || !GDALGetSpatialRef(OwnedDataset)
+		|| GDALGetGeoTransform(OwnedDataset, Transform) != CE_None)
+		return FResult::Failure({
+			.Code = TEXT("MissingGeoreference"),
+			.Message = TEXT("Bounds require a dataset with a CRS and geotransform.")
+		});
+	const int32 Width = GDALGetRasterXSize(OwnedDataset);
+	const int32 Height = GDALGetRasterYSize(OwnedDataset);
+	if (Width <= 0 || Height <= 0)
+		return FResult::Failure({
+			.Code = TEXT("InvalidRasterSize"), .Message = TEXT("Bounds require nonempty raster dimensions.")
+		});
+	FGeoBounds Result;
+	Result.CoordinateReferenceSystem = UTF8_TO_TCHAR(GDALGetProjectionRef(OwnedDataset));
+	// Include every corner so rotated and sheared geotransforms are handled too.
+	const double PixelX[] = {0, static_cast<double>(Width), 0, static_cast<double>(Width)};
+	const double PixelY[] = {0, 0, static_cast<double>(Height), static_cast<double>(Height)};
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		double X, Y;
+		GDALApplyGeoTransform(Transform, PixelX[Index], PixelY[Index], &X, &Y);
+		if (!FMath::IsFinite(X) || !FMath::IsFinite(Y))
+			return FResult::Failure({
+				.Code = TEXT("InvalidRasterBounds"), .Message = TEXT("Raster corners must be finite.")
+			});
+		if (Index == 0)
+		{
+			Result.MinX = Result.MaxX = X;
+			Result.MinY = Result.MaxY = Y;
+		}
+		else
+		{
+			Result.MinX = FMath::Min(Result.MinX, X);
+			Result.MinY = FMath::Min(Result.MinY, Y);
+			Result.MaxX = FMath::Max(Result.MaxX, X);
+			Result.MaxY = FMath::Max(Result.MaxY, Y);
+		}
+	}
+	if (!Result.IsValid())
+		return FResult::Failure({
+			.Code = TEXT("InvalidRasterBounds"), .Message = TEXT("Raster bounds must form a valid rectangle.")
+		});
+	return FResult::Success(MoveTemp(Result));
 }
 
-FRasterDataset::FRasterDataset(GDALDataset* Dataset) : OwnedDataset{Dataset} {}
-
+FRasterDataset::FRasterDataset(GDALDataset* Dataset) : OwnedDataset{Dataset}
+{
+}

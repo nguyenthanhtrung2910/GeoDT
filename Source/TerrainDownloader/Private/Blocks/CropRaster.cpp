@@ -12,12 +12,14 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 FCropRaster::FCropRaster(FImagePipeline& InPipeline, FCropParams InSettings)
-    : IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)} {}
+	: IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)}
+{
+}
 
 TImagePipelineResult<void> FCropRaster::Execute(const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<void>;
-    auto& Input = Pipeline.Mosaic;
+	auto& Input = Pipeline.Mosaic;
 	// GDALTranslate and inspection APIs only read this source handle.
 	const GDALDatasetH Source = Input.GetDataset();
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -49,7 +51,9 @@ TImagePipelineResult<void> FCropRaster::Execute(const FBlockContext& Context) co
 	ON_SCOPE_EXIT { CSLDestroy(Argv); };
 	GDALTranslateOptions* Options = GDALTranslateOptionsNew(Argv, nullptr);
 	if (!Options)
-		return FResult::Failure({.Code = TEXT("CropOptionsFailed"), .Message = TEXT("Cannot initialize crop options.")});
+		return FResult::Failure({
+			.Code = TEXT("CropOptionsFailed"), .Message = TEXT("Cannot initialize crop options.")
+		});
 	ON_SCOPE_EXIT { GDALTranslateOptionsFree(Options); };
 	auto Cancellation = Context.Cancellation;
 	GDALTranslateOptionsSetProgress(Options, [](double, const char*, void* UserData) -> int
@@ -66,5 +70,5 @@ TImagePipelineResult<void> FCropRaster::Execute(const FBlockContext& Context) co
 		});
 	Context.Progress.Report(1.0, TEXT("Cropped mosaic into memory"));
 	Pipeline.Cropped = MoveTemp(Crop);
-    return FResult::Success();
+	return FResult::Success();
 }

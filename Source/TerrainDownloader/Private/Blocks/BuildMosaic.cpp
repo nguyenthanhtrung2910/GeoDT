@@ -9,15 +9,19 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 FBuildMosaic::FBuildMosaic(FImagePipeline& InPipeline, FBuildMosaicParams InParams)
-    : IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)} {}
+	: IImagePipelineBlock{InPipeline}, Params{MoveTemp(InParams)}
+{
+}
 
 TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<void>;
-    auto& Input = Pipeline.Tiles;
+	auto& Input = Pipeline.Tiles;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	if (Input.IsEmpty())
-		return FResult::Failure({.Code = TEXT("EmptyMosaic"), .Message = TEXT("At least one opened tile is required.")});
+		return FResult::Failure({
+			.Code = TEXT("EmptyMosaic"), .Message = TEXT("At least one opened tile is required.")
+		});
 
 	TArray<GDALDatasetH> Sources;
 	Sources.Reserve(Input.Num());
@@ -57,7 +61,6 @@ TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) c
 			}
 		}
 		Sources.Add(Source);
-
 	}
 
 	// Strict mode rejects incompatible sources instead of silently omitting tiles.
@@ -91,8 +94,8 @@ TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) c
 		return FResult::Failure({
 			.Code = TEXT("MosaicBuildFailed"),
 			.Message = BuildError.IsEmpty()
-				? TEXT("Cannot build the VRT; GDAL provided no error details.")
-				: FString::Printf(TEXT("Cannot build the VRT: %s"), *BuildError)
+				           ? TEXT("Cannot build the VRT; GDAL provided no error details.")
+				           : FString::Printf(TEXT("Cannot build the VRT: %s"), *BuildError)
 		});
 	if (!Mosaic.CopyAreaOrPoint(Input[0].Raster))
 		return FResult::Failure({
@@ -100,5 +103,5 @@ TImagePipelineResult<void> FBuildMosaic::Execute(const FBlockContext& Context) c
 		});
 	Context.Progress.Report(1.0, TEXT("Built virtual raster mosaic"));
 	Pipeline.Mosaic = MoveTemp(Mosaic);
-    return FResult::Success();
+	return FResult::Success();
 }

@@ -9,12 +9,14 @@ THIRD_PARTY_INCLUDES_START
 THIRD_PARTY_INCLUDES_END
 
 FEncodeImagePNG::FEncodeImagePNG(FImagePipeline& InPipeline, FImagePNGParams InSettings)
-    : IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)} {}
+	: IImagePipelineBlock{InPipeline}, Settings{MoveTemp(InSettings)}
+{
+}
 
 TImagePipelineResult<void> FEncodeImagePNG::Execute(const FBlockContext& Context) const
 {
 	using FResult = TImagePipelineResult<void>;
-    auto& Input = Pipeline.Cropped;
+	auto& Input = Pipeline.Cropped;
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
 	// GDAL's C API takes mutable handles even when reading the source.
 	const GDALDatasetH Source = Input.GetDataset();
@@ -31,7 +33,8 @@ TImagePipelineResult<void> FEncodeImagePNG::Execute(const FBlockContext& Context
 	auto Bounds = Input.GetBounds();
 	if (Bounds.GetStatus() != EImagePipelineResultStatus::Success) return FResult::Failure(Bounds.GetError());
 	if (Settings.FilePath.IsEmpty())
-		return FResult::Failure({.Code = TEXT("InvalidPNGPath"), .Message = TEXT("A destination PNG path is required.")});
+		return FResult::Failure(
+			{.Code = TEXT("InvalidPNGPath"), .Message = TEXT("A destination PNG path is required.")});
 	const FString FilePath = FPaths::ConvertRelativePathToFull(Settings.FilePath);
 	const GDALDriverH Driver = GDALGetDriverByName("PNG");
 	if (!Driver)
@@ -45,11 +48,14 @@ TImagePipelineResult<void> FEncodeImagePNG::Execute(const FBlockContext& Context
 	bool bComplete{};
 	// The PNG owner closes before this cleanup, including on cancellation.
 	ON_SCOPE_EXIT { if (!bComplete) GDALDeleteDataset(Driver, PathUtf8.Get()); };
-	FRasterDataset PNG{static_cast<GDALDataset*>(GDALCreateCopy(Driver, PathUtf8.Get(), Source, TRUE, nullptr,
-		[](double, const char*, void* UserData) -> int
-		{
-			return !static_cast<FCancellationToken*>(UserData)->IsCancellationRequested();
-		}, &Cancellation))};
+	FRasterDataset PNG{
+		static_cast<GDALDataset*>(GDALCreateCopy(Driver, PathUtf8.Get(), Source, TRUE, nullptr,
+		                                         [](double, const char*, void* UserData) -> int
+		                                         {
+			                                         return !static_cast<FCancellationToken*>(UserData)->
+				                                         IsCancellationRequested();
+		                                         }, &Cancellation))
+	};
 	const bool bCreated{PNG.GetDataset() != nullptr};
 	const auto CloseError = PNG.Close();
 	if (Context.Cancellation.IsCancellationRequested()) return FResult::Cancelled();
@@ -61,5 +67,5 @@ TImagePipelineResult<void> FEncodeImagePNG::Execute(const FBlockContext& Context
 		.Bounds = Bounds.TakeOutput(),
 		.Resolution = FIntPoint{GDALGetRasterXSize(Source), GDALGetRasterYSize(Source)},
 	});
-    return FResult::Success();
+	return FResult::Success();
 }

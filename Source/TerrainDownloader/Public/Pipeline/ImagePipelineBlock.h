@@ -9,12 +9,15 @@ class FImagePipeline;
 class TERRAINDOWNLOADER_API IImagePipelineBlock
 {
 public:
-    explicit IImagePipelineBlock(FImagePipeline& InPipeline) : Pipeline{InPipeline} {}
-    virtual ~IImagePipelineBlock() = default;
-    virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const = 0;
+	explicit IImagePipelineBlock(FImagePipeline& InPipeline) : Pipeline{InPipeline}
+	{
+	}
 
-    const FImagePipeline& GetPipeline() const { return Pipeline; }
+	virtual ~IImagePipelineBlock() = default;
+	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const = 0;
+
+	const FImagePipeline& GetPipeline() const { return Pipeline; }
 
 protected:
-    FImagePipeline& Pipeline;
+	FImagePipeline& Pipeline;
 };

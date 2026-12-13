@@ -38,17 +38,19 @@ void ALandscapeGenerator::GenerateLandscape()
 		Status = TEXT("Invalid imagery settings.");
 		return;
 	}
-    const bool bSave = Preset->bSavePNGToFile;
-    const auto HeightPipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
-    HeightPipeline->Configure(*Preset, false);
-    const FString HeightPath = FPaths::IsRelative(Preset->OutputFilePath)
-        ? FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / Preset->OutputFilePath) : Preset->OutputFilePath;
-    TSharedPtr<FImagePipeline, ESPMode::ThreadSafe> ImagePipeline;
-    if (Preset->bDownloadImagery)
-    {
-        ImagePipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
-        ImagePipeline->Configure(*Preset, true);
-    }
+	const bool bSave = Preset->bSavePNGToFile;
+	const auto HeightPipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
+	HeightPipeline->Configure(*Preset, false);
+	const FString HeightPath = FPaths::IsRelative(Preset->OutputFilePath)
+		                           ? FPaths::ConvertRelativePathToFull(
+			                           FPaths::ProjectSavedDir() / Preset->OutputFilePath)
+		                           : Preset->OutputFilePath;
+	TSharedPtr<FImagePipeline, ESPMode::ThreadSafe> ImagePipeline;
+	if (Preset->bDownloadImagery)
+	{
+		ImagePipeline = MakeShared<FImagePipeline, ESPMode::ThreadSafe>();
+		ImagePipeline->Configure(*Preset, true);
+	}
 	const int32 StageCount = ImagePipeline ? 15 : 8;
 	const bool bTrim = bTrimLandscapePadding;
 	bIsRunning = true;
@@ -78,7 +80,8 @@ void ALandscapeGenerator::GenerateLandscape()
 			OnProgress.ExecuteIfBound(Fraction * 7.0 / StageCount, Message);
 		});
 	HeightPipeline->AsyncRun({.Cancellation = Cancellation, .Progress = FStageProgressReporter{HeightProgress, 0, 1}},
-	                         [WeakThis, Cancellation, bTrim, bSave, HeightPath, StageCount, OnProgress, ImagePipeline, HeightPipeline](
+	                         [WeakThis, Cancellation, bTrim, bSave, HeightPath, StageCount, OnProgress, ImagePipeline,
+		                         HeightPipeline](
 		                         FImagePipeline::FResult& Result)
 	                         {
 		                         check(IsInGameThread());
@@ -93,7 +96,7 @@ void ALandscapeGenerator::GenerateLandscape()
 			                         return;
 		                         }
 		                         const auto Heightmap = MoveTemp(HeightPipeline->Heightmap.GetValue());
-                                 HeightPipeline->Heightmap.Reset();
+		                         HeightPipeline->Heightmap.Reset();
 		                         if (Cancellation.IsCancellationRequested())
 		                         {
 			                         Actor->FinishRun(EImagePipelineResultStatus::Cancelled);
@@ -135,8 +138,9 @@ void ALandscapeGenerator::GenerateLandscape()
 			                                                 if (ImageResult.GetStatus() ==
 				                                                 EImagePipelineResultStatus::Success)
 			                                                 {
-				                                                 const auto Image = MoveTemp(ImagePipeline->Imagery.GetValue());
-                                                                 ImagePipeline->Imagery.Reset();
+				                                                 const auto Image = MoveTemp(
+					                                                 ImagePipeline->Imagery.GetValue());
+				                                                 ImagePipeline->Imagery.Reset();
 				                                                 Generator->ImageryResolution = Image.Resolution;
 				                                                 Generator->ImagerySavedFilePath = Image.FilePath;
 				                                                 Generator->Status = TEXT(

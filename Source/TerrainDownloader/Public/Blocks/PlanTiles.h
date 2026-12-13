@@ -21,9 +21,8 @@ public:
 	// EPSG:3857 bounds; zoom determines a 2^Zoom by 2^Zoom grid, independent of pixel size.
 	// Clips to the Web Mercator world square. Zoom 0..30 fits our int32 tile IDs.
 	virtual TImagePipelineResult<void> Execute(const FBlockContext& Context) const override;
-	
+
 private:
-    FTileParams Params;
+	FTileParams Params;
 	static TImagePipelineResult<FTileRange> CalculateTileRange(const FGeoBounds& ConvertedBounds, int32 Zoom);
-	
 };

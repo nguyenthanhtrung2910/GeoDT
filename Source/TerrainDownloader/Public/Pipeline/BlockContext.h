@@ -10,35 +10,38 @@ DECLARE_DELEGATE_TwoParams(FTerrainProgressCallback, double, const FString&);
 class TERRAINDOWNLOADER_API FCancellationToken
 {
 public:
-    bool IsCancellationRequested() const;
+	bool IsCancellationRequested() const;
+
 private:
-    TSharedPtr<FTerrainCancellationState, ESPMode::ThreadSafe> State;
-    friend class FTerrainCancellationSource;
+	TSharedPtr<FTerrainCancellationState, ESPMode::ThreadSafe> State;
+	friend class FTerrainCancellationSource;
 };
 
 class TERRAINDOWNLOADER_API FTerrainCancellationSource
 {
 public:
-    FTerrainCancellationSource();
-    FCancellationToken GetToken() const;
-    void Cancel() const;
+	FTerrainCancellationSource();
+	FCancellationToken GetToken() const;
+	void Cancel() const;
+
 private:
-    TSharedPtr<FTerrainCancellationState, ESPMode::ThreadSafe> State;
+	TSharedPtr<FTerrainCancellationState, ESPMode::ThreadSafe> State;
 };
 
 class TERRAINDOWNLOADER_API FStageProgressReporter
 {
 public:
-    FStageProgressReporter() = default;
-    FStageProgressReporter(FTerrainProgressCallback Callback, int32 StageIndex, int32 StageCount);
-    void Report(double Fraction, const FString& Message) const;
+	FStageProgressReporter() = default;
+	FStageProgressReporter(FTerrainProgressCallback Callback, int32 StageIndex, int32 StageCount);
+	void Report(double Fraction, const FString& Message) const;
+
 private:
-    TSharedPtr<FTerrainProgressState, ESPMode::ThreadSafe> State;
+	TSharedPtr<FTerrainProgressState, ESPMode::ThreadSafe> State;
 };
 
 // Shared block controls. The caller chooses execution order and how to wait.
 struct FBlockContext
 {
-    FCancellationToken Cancellation;
-    FStageProgressReporter Progress;
+	FCancellationToken Cancellation;
+	FStageProgressReporter Progress;
 };

@@ -60,13 +60,13 @@ struct TERRAINDOWNLOADER_API FRasterDataset
 	FRasterDataset& operator=(const FRasterDataset&) = delete;
 	FRasterDataset(FRasterDataset&& Other) noexcept;
 	FRasterDataset& operator=(FRasterDataset&& Other) noexcept;
-	
+
 	// Getter
 	const GDALDataset* GetDataset() const { return OwnedDataset; }
 	TImagePipelineResult<FGeoBounds> GetBounds() const;
 	// Preserve Point/Area metadata, including its absence, from another raster.
 	bool CopyAreaOrPoint(const FRasterDataset& Source) const;
-	
+
 	// Setter
 	// Explicit finalization when the caller must check write/close errors; destruction remains automatic.
 	GDALDataset* GetDataset() { return OwnedDataset; }
@@ -83,9 +83,9 @@ private:
 // The same caller-owned tile travels through planning, downloading and opening.
 struct FTile
 {
-    FElevationTileId Id;
-    TArray<uint8> DownloadedBytes;
-    FRasterDataset Raster;
+	FElevationTileId Id;
+	TArray<uint8> DownloadedBytes;
+	FRasterDataset Raster;
 };
 
 struct FImageryResult
