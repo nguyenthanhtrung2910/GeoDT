@@ -1,6 +1,6 @@
 #include "Building.h"
 
-#include "BuildingPipeline.h"
+#include "Pipeline/BuildingPipeline.h"
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
 #include "Components/DynamicMeshComponent.h"

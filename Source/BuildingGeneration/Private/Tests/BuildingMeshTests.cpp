@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "BuildingPipeline.h"
+#include "Pipeline/BuildingPipeline.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Components/SplineComponent.h"
 #include "DynamicMesh/DynamicMesh3.h"

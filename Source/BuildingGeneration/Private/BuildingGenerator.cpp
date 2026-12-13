@@ -1,6 +1,6 @@
 #include "BuildingGenerator.h"
 
-#include "BuildingPipeline.h"
+#include "Pipeline/BuildingPipeline.h"
 #include "Building.h"
 #include "BuildingPipelinePreset.h"
 #include "Landscape.h"

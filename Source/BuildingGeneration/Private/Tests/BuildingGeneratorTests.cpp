@@ -2,7 +2,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "BuildingPipeline.h"
 #include "BuildingPipelinePreset.h"
 #include "Building.h"
 #include "LandscapeGenerator.h"

@@ -37,7 +37,9 @@ void ABuilding::GenerateBuildingMesh()
 		{
 			if (Spline->GetSplinePointType(Index) != ESplinePointType::Linear)
 				return false;
-			const FVector Point{WorldToMesh.TransformPosition(Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World))};
+			const FVector Point{
+				WorldToMesh.TransformPosition(Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World))
+			};
 			if (Point.ContainsNaN())
 				return false;
 			const FVector2d XY{Point.X, Point.Y};
@@ -133,9 +135,10 @@ void ABuilding::GenerateBuildingMesh()
 			BottomIds.Add(Mesh.AppendVertex(Point));
 		for (int32 Index = 0; Index < Ring.Num(); ++Index)
 		{
-			const int32 Next{(Index + 1) % Ring.Num()};
-			if (Mesh.AppendTriangle(BottomIds[Index], RoofVertexIds[Offset + Next], BottomIds[Next], 0) < 0
-				|| Mesh.AppendTriangle(BottomIds[Index], RoofVertexIds[Offset + Index], RoofVertexIds[Offset + Next], 0) < 0)
+			if (const int32 Next{(Index + 1) % Ring.Num()}; Mesh.AppendTriangle(
+					BottomIds[Index], RoofVertexIds[Offset + Next], BottomIds[Next], 0) < 0
+				|| Mesh.AppendTriangle(BottomIds[Index], RoofVertexIds[Offset + Index], RoofVertexIds[Offset + Next],
+				                       0) < 0)
 			{
 				MeshStatus = TEXT("Could not construct wall topology. Previous mesh was kept.");
 				return;
@@ -145,7 +148,9 @@ void ABuilding::GenerateBuildingMesh()
 	}
 	Mesh.EnableAttributes();
 	FMeshNormals::InitializeOverlayToPerTriangleNormals(Mesh.Attributes()->PrimaryNormals());
-	const FScopedTransaction Transaction{NSLOCTEXT("BuildingGeneration", "GenerateBuildingMesh", "Generate building mesh")};
+	const FScopedTransaction Transaction{
+		NSLOCTEXT("BuildingGeneration", "GenerateBuildingMesh", "Generate building mesh")
+	};
 	Modify();
 	BuildingMesh->Modify();
 	// Repair components saved before a material slot was configured, preserving assignments.
@@ -158,12 +163,13 @@ void ABuilding::GenerateBuildingMesh()
 		Before = MakeShared<FDynamicMesh3, ESPMode::ThreadSafe>(Previous);
 	});
 	const TSharedPtr<const FDynamicMesh3, ESPMode::ThreadSafe> After{
-		MakeShared<FDynamicMesh3, ESPMode::ThreadSafe>(MoveTemp(Mesh))};
+		MakeShared<FDynamicMesh3, ESPMode::ThreadSafe>(MoveTemp(Mesh))
+	};
 	TUniquePtr<FMeshReplacementChange> Change{MakeUnique<FMeshReplacementChange>(Before, After)};
 	BuildingMesh->ApplyChange(Change.Get(), false);
 	if (GUndo)
 		GUndo->StoreUndo(BuildingMesh, MoveTemp(Change));
 	MarkPackageDirty();
 	MeshStatus = FString::Printf(TEXT("Generated %d wall and %d roof triangles."),
-		RoofPoints.Num() * 2, RoofTriangles.Num());
+	                             RoofPoints.Num() * 2, RoofTriangles.Num());
 }
