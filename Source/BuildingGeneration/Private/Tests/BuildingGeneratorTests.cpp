@@ -35,11 +35,8 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	ALandscape* Landscape{Terrain->SpawnedLandscape.Get()};
 	ABuildingGenerator* Buildings{World->SpawnActor<ABuildingGenerator>()};
 	Buildings->SetActorLocation(FVector{300.0, 400.0, 100.0});
-	Buildings->TargetLandscape = Landscape;
+	Buildings->LandscapeGenerator = Terrain;
 	Buildings->Preset = NewObject<UBuildingPipelinePreset>();
-	Buildings->Preset->TargetCRS = Terrain->LandscapeCRS;
-	Buildings->Preset->Origin = Terrain->GeographicOrigin;
-	Buildings->Preset->GeographicToLandscape = Terrain->GeographicToLandscape;
 	const FString Path{FPaths::CreateTempFilename(*FPaths::ProjectSavedDir(), TEXT("BuildingActor"), TEXT(".osm"))};
 	ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
 	const FString Fixture{TEXT(
@@ -86,6 +83,15 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 		&& IsValid(Buildings->GeneratedBuildings[0]) && Buildings->GeneratedBuildings[0] == Building);
 	TestTrue(TEXT("Undo restores spline ownership"), IsValid(Building->FootprintSpline)
 		&& Building->FootprintSpline->GetOwner() == Building);
+	Buildings->LandscapeGenerator = nullptr;
+	Buildings->GenerateBuildingSplines();
+	TestTrue(TEXT("Missing generator preserves buildings"), Buildings->GeneratedBuildings.Num() == 1
+		&& Buildings->GeneratedBuildings[0] == Building);
+	Buildings->LandscapeGenerator = Terrain;
+	Terrain->bIsRunning = true;
+	Buildings->GenerateBuildingSplines();
+	TestTrue(TEXT("Running landscape generator prevents import"), Buildings->Status.StartsWith(TEXT("Wait for landscape")));
+	Terrain->bIsRunning = false;
 	Buildings->Preset->OSMFile.FilePath = Path + TEXT(".missing");
 	Buildings->GenerateBuildingSplines();
 	TestTrue(TEXT("Import failure keeps previous building"), Buildings->GeneratedBuildings.Num() == 1

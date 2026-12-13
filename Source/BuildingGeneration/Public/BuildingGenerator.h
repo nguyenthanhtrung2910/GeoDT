@@ -5,6 +5,7 @@
 #include "BuildingGenerator.generated.h"
 
 class ALandscape;
+class ALandscapeGenerator;
 class ABuilding;
 class UBuildingPipelinePreset;
 class USplineComponent;
@@ -21,11 +22,12 @@ public:
 	UPROPERTY(EditAnywhere, Category="Buildings|Import")
 	TObjectPtr<UBuildingPipelinePreset> Preset;
 	UPROPERTY(EditInstanceOnly, Category="Buildings|Import")
-	TObjectPtr<ALandscape> TargetLandscape;
-	UPROPERTY(EditAnywhere, Category="Buildings|Placement", meta=(Units="cm", ClampMin="0"))
-	double PreviewHeightOffsetCm = 10.0;
-	UPROPERTY(EditAnywhere, Category="Buildings|Placement")
-	bool bSkipUncoveredBuildings = true;
+	TObjectPtr<ALandscapeGenerator> LandscapeGenerator;
+	UPROPERTY(VisibleInstanceOnly, Category="Buildings|Overpass", meta=(MultiLine="true"))
+	FString OverpassQuery;
+
+	UFUNCTION(CallInEditor, Category="Buildings|Overpass", meta=(DisplayName="Generate Overpass Query"))
+	void GenerateOverpassQuery();
 	UPROPERTY(VisibleInstanceOnly, Transient, Category="Buildings|Status")
 	FString Status{TEXT("Ready")};
 	UPROPERTY(VisibleInstanceOnly, Category="Buildings|Results")

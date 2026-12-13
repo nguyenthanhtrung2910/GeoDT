@@ -41,5 +41,5 @@ public:
 	void SetFootprint(const FBuildingSplineFootprint& Footprint);
 
 private:
-	void FillSpline(USplineComponent& Spline, const FBuildingSplineRing& Ring);
+	static void FillSpline(USplineComponent& Spline, const FBuildingSplineRing& Ring);
 };

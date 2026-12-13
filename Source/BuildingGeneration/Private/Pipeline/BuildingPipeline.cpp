@@ -167,14 +167,13 @@ TOptional<FPipelineError> FBuildingPipeline::Configure(const UDataAsset& Preset)
 		return FPipelineError{.Code = TEXT("InvalidPreset"), .Message = TEXT("A BuildingPipelinePreset is required.")};
 	ClosePreparedDataset();
 	Output.Reset();
-	Params = FBuildingImportParams{
-		.FilePath = Settings->OSMFile.FilePath.IsEmpty()
-			            ? FString{}
-			            : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Settings->OSMFile.FilePath),
-		.LayerName = Settings->LayerName, .AttributeFilter = Settings->AttributeFilter,
-		.TargetCRS = Settings->TargetCRS, .Origin = Settings->Origin,
-		.bInvertY = Settings->bInvertY, .ElevationCm = Settings->ElevationCm
-	};
+	// CRS and origin are supplied by the selected landscape generator.
+	Params.FilePath = Settings->OSMFile.FilePath.IsEmpty() ? FString{}
+		: FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Settings->OSMFile.FilePath);
+	Params.LayerName = Settings->LayerName;
+	Params.AttributeFilter = Settings->AttributeFilter;
+	Params.bInvertY = Settings->bInvertY;
+	Params.ElevationCm = Settings->ElevationCm;
 	return {};
 }
 

@@ -4,6 +4,7 @@
 #include "Building.h"
 #include "BuildingPipelinePreset.h"
 #include "Landscape.h"
+#include "LandscapeGenerator.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SplineComponent.h"
@@ -22,7 +23,7 @@ bool ABuildingGenerator::ProjectRing(FBuildingSplineRing& Ring, const ALandscape
 	const FCollisionQueryParams Query{SCENE_QUERY_STAT(BuildingFootprint), true};
 	for (FVector& Point : Ring.Points)
 	{
-		const FVector Local{Preset->GeographicToLandscape.TransformPosition(Point)};
+		const FVector Local{LandscapeGenerator->GeographicToLandscape.TransformPosition(Point)};
 		const FVector Start{LandscapeTransform.TransformPosition(FVector{Local.X, Local.Y, 1024.0})};
 		const FVector End{LandscapeTransform.TransformPosition(FVector{Local.X, Local.Y, -1024.0})};
 		bool bHit = false;
@@ -32,7 +33,7 @@ bool ABuildingGenerator::ProjectRing(FBuildingSplineRing& Ring, const ALandscape
 			// Trace only the selected landscape, ignoring other actors in the level.
 			if (IsValid(Collision) && Collision->LineTraceComponent(Hit, Start, End, Query))
 			{
-				Point = Hit.ImpactPoint + Hit.ImpactNormal * PreviewHeightOffsetCm;
+				Point = Hit.ImpactPoint + Hit.ImpactNormal * Preset->PreviewHeightOffsetCm;
 				bHit = true;
 				break;
 			}
@@ -51,17 +52,18 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		Status = TEXT("Building generation requires an editor world.");
 		return;
 	}
-	ALandscape* Landscape{TargetLandscape};
-	if (!IsValid(Preset) || !IsValid(Landscape) || Landscape->GetWorld() != GetWorld())
+	ALandscape* Landscape{IsValid(LandscapeGenerator) ? LandscapeGenerator->SpawnedLandscape.Get() : nullptr};
+	if (!IsValid(Preset) || !IsValid(LandscapeGenerator) || LandscapeGenerator->GetWorld() != GetWorld()
+		|| !IsValid(Landscape) || Landscape->GetWorld() != GetWorld() || LandscapeGenerator->LandscapeCRS.IsEmpty())
 	{
-		Status = TEXT("Assign a BuildingPipelinePreset and target Landscape.");
+		Status = TEXT("Assign a BuildingPipelinePreset and LandscapeGenerator with a generated landscape.");
 		return;
 	}
-	if (!FMath::IsFinite(PreviewHeightOffsetCm) || PreviewHeightOffsetCm < 0.0
-		|| Preset->GeographicToLandscape.ContainsNaN()
-		|| Preset->GeographicToLandscape.GetScale3D().GetAbsMin() <= SMALL_NUMBER)
+	if (LandscapeGenerator->bIsRunning || !FMath::IsFinite(Preset->PreviewHeightOffsetCm) || Preset->PreviewHeightOffsetCm < 0.0
+		|| LandscapeGenerator->GeographicToLandscape.ContainsNaN()
+		|| LandscapeGenerator->GeographicToLandscape.GetScale3D().GetAbsMin() <= SMALL_NUMBER)
 	{
-		Status = TEXT("Use a finite placement transform with nonzero scale and a nonnegative preview offset.");
+		Status = TEXT("Wait for landscape generation; use valid landscape mapping and a nonnegative preview offset.");
 		return;
 	}
 	FBuildingPipeline Pipeline{};
@@ -70,6 +72,8 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		Status = Error->Code.ToString() + TEXT(": ") + Error->Message;
 		return;
 	}
+	Pipeline.Params.TargetCRS = LandscapeGenerator->LandscapeCRS;
+	Pipeline.Params.Origin = LandscapeGenerator->GeographicOrigin;
 	const auto Completion{Pipeline.Run(FBlockContext{})};
 	if (Completion.GetStatus() != EPipelineResultStatus::Success)
 	{
@@ -95,7 +99,7 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		}
 		if (!bCovered)
 		{
-			if (!bSkipUncoveredBuildings)
+			if (!Preset->bSkipUncoveredBuildings)
 			{
 				Status = TEXT("A footprint misses landscape collision. Existing splines were kept.");
 				return;

@@ -101,10 +101,17 @@ bool FBuildingPipelineImportTest::RunTest(const FString& Parameters)
 	Pipeline.Params.TargetCRS = TEXT("EPSG:4326");
 	UBuildingPipelinePreset* Preset{NewObject<UBuildingPipelinePreset>()};
 	Preset->OSMFile.FilePath = Path;
-	Preset->Origin = Pipeline.Params.Origin;
+	Preset->bInvertY = false;
+	Preset->ElevationCm = 42.0;
 	FBuildingPipeline Configured{};
+	Configured.Params.TargetCRS = TEXT("EPSG:3857");
+	Configured.Params.Origin = Pipeline.Params.Origin;
 	FProcessingPipeline& Processing{Configured};
 	TestFalse(TEXT("Configure building preset"), Processing.Configure(*Preset).IsSet());
+	TestEqual(TEXT("Configure preserves placement CRS"), Configured.Params.TargetCRS, FString{TEXT("EPSG:3857")});
+	TestEqual(TEXT("Configure preserves placement origin"), Configured.Params.Origin, Pipeline.Params.Origin);
+	TestFalse(TEXT("Preset controls Y direction"), Configured.Params.bInvertY);
+	TestEqual(TEXT("Preset controls elevation"), Configured.Params.ElevationCm, 42.0);
 	Preset->OSMFile.FilePath.Empty();
 	TestTrue(TEXT("Synchronous base Run uses settings snapshot"), Processing.Run({}).GetStatus() == EPipelineResultStatus::Success);
 	TestEqual(TEXT("Synchronous output"), Configured.Output.GetValue().Num(), 1);
