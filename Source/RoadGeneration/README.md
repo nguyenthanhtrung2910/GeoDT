@@ -8,7 +8,7 @@ Editor module in GeoSim. It uses DataProcessing, GDALBridge and the project Road
 4. Create a Data Asset of class RoadPipelinePreset. Set OSMFile and assign the preset to RoadGenerator.
 5. Generate the referenced landscape, then click **Generate Road Splines**.
 6. In RoadPipelinePreset, assign **RoadBuilder > Road Style** (for example RoadBuilder's `Street-Main-4-Lanes`). Enable plugin content in the asset picker if necessary.
-7. Click **Generate RoadBuilder Roads** on RoadGenerator. This builds the current spline vertices with the chosen lane style (missing lane shapes resolve from RoadBuilder global defaults without changing the style asset) and terrain heights into a dedicated RoadScene owned by the generator. Regeneration replaces only that generated network and supports undo.
+7. Click **Generate Roads from Preview Splines** on RoadGenerator. This builds the current spline vertices with the chosen lane style (missing lane shapes resolve from RoadBuilder global defaults without changing the style asset) and terrain heights into a dedicated RoadScene owned by the generator. Regeneration replaces only that generated network and supports undo.
 
 Splines generated before node tracking was introduced must be regenerated once. OSM node IDs are persisted per spline vertex; generated clipping endpoints have ID zero. Roads split at shared nodes with three or more incident arms (including T junctions at interior way nodes). Closed ways are split into open RoadBuilder sections as needed. Shared endpoint nodes with exactly two incident arms are merged into one continuous road before junction splitting. Chains merge regardless of each source way's direction, and all source way IDs are retained on the generated road. Three-arm T-junctions and four-arm crossings remain junctions. Clipped endpoints (ID zero) and coincident points with different node IDs are not merged. Geometric crossings with different node IDs never create a junction. RoadBuilder's native solver may combine nearby junctions when their extents overlap. Moving a shared spline node requires moving all its copies to the same position; inserting or deleting spline points requires regenerating to restore node identity. RoadBuilder mesh generation uses the vertex polyline, matching the generated linear splines.
 
@@ -24,7 +24,7 @@ Build: GeoDTEditor Win64 Development. Automation group: GeoSim.Roads (OSM import
 
 ## RoadBuilder shape controls
 
-Change these in RoadPipelinePreset and click **Generate RoadBuilder Roads** again (no OSM reimport is needed):
+Change these in RoadPipelinePreset and click **Generate Roads from Preview Splines** again (no OSM reimport is needed):
 
 - **Generate Junctions** enables shared-node junction meshes.
 - **Junction Radius Cm** sets the requested corner and connector radius. Available road lengths can limit the final corner radius.
@@ -35,3 +35,13 @@ Change these in RoadPipelinePreset and click **Generate RoadBuilder Roads** agai
 - **Height Smoothing Range Cm** softens height changes when road curve smoothing is enabled.
 
 Smoothing may cut across original bends; section endpoints and shared junction node positions stay fixed. Width and radius values are validated before replacing an existing network.
+
+## Direct pipeline generation
+
+**Generate Roads from OSM** runs the OSM pipeline, clips and projects its output onto the referenced landscape, and passes those paths directly into RoadBuilder. It creates no USplineComponents. Assign a landscape generator, OSM preset and Road Style, then use this button; no preview step is required. Existing preview components are left untouched.
+
+For editing previews, use **Generate Road Splines**, adjust them, and click **Generate Roads from Preview Splines**. Both routes use the same path validation, continuation merging, shared-node junctions, shape controls and undo behavior. Pipeline or placement failure keeps the existing generated network.
+
+**Remove Generated Roads and Splines** deletes this generator's generated RoadBuilder network (including junction links, props and grounds) and preview spline components. It clears the result references, supports undo, and works without an assigned preset or landscape generator. Other road scenes and untracked spline components are kept.
+
+When generating roads, input validation finishes first, then the previous generated network is deleted before any new network actors are spawned. Deletion and creation share one undo transaction. If actor creation fails after deletion, undo restores the previous network.

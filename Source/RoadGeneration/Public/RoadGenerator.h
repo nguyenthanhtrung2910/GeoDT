@@ -31,13 +31,21 @@ public:
     UPROPERTY(VisibleInstanceOnly, Category="Roads|Results")
     TObjectPtr<ARoadScene> GeneratedRoadScene;
 
-    UFUNCTION(CallInEditor, Category="Roads", meta=(DisplayName="Generate RoadBuilder Roads"))
+    UFUNCTION(CallInEditor, Category="Roads", meta=(DisplayName="Generate Roads from OSM"))
     void GenerateRoads();
+
+    UFUNCTION(CallInEditor, Category="Roads", meta=(DisplayName="Remove Generated Roads and Splines"))
+    void RemoveGeneratedRoadsAndSplines();
+
+    UFUNCTION(CallInEditor, Category="Roads", meta=(DisplayName="Generate Roads from Preview Splines"))
+    void GenerateRoadsFromSplines();
 
     UFUNCTION(CallInEditor, Category="Roads|Overpass", meta=(DisplayName="Generate Overpass Query"))
     void GenerateOverpassQuery();
     UFUNCTION(CallInEditor, Category="Roads", meta=(DisplayName="Generate Road Splines"))
     void GenerateRoadSplines();
 private:
+    TOptional<TArray<FRoadSplinePath>> PrepareRoadPaths();
+    void BuildRoads(const TArray<FRoadSplinePath>& Paths);
     bool ProjectPath(FRoadSplinePath& Path, const ALandscape& Landscape) const;
 };

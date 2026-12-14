@@ -186,7 +186,17 @@ void DestroyGeneratedRoadBuilderScene(ARoadScene& Scene)
 	Scene.GetAttachedActors(Actors, true, true);
 	Scene.Modify();
 	for (AActor* Actor : Actors)
-		if (IsValid(Actor)) Actor->Modify();
+		if (IsValid(Actor))
+		{
+			Actor->Modify();
+			// Mesh references and dynamically generated prop/decal components must
+			// be restored with the actor when deletion is undone.
+			for (UActorComponent* Component : Actor->GetComponents())
+			{
+				Component->SetFlags(RF_Transactional);
+				Component->Modify();
+			}
+		}
 	// Junction destruction removes its link roads; snapshot children before that happens.
 	for (AJunctionActor* Junction : Scene.Junctions)
 		if (IsValid(Junction) && !Junction->IsActorBeingDestroyed())

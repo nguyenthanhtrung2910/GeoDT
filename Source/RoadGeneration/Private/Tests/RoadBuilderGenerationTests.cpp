@@ -50,7 +50,7 @@ bool FRoadBuilderNetworkTest::RunTest(const FString& Parameters)
         .Points = {FVector{0, -25000, 100}, FVector{0, -5000, 100}}, .NodeIds = {30, 31}});
     AddSpline(FRoadSplinePath{.FeatureId = 104,
         .Points = {FVector{30000, 0, 100}, FVector{20000, 0, 100}}, .NodeIds = {4, 2}});
-    Generator->GenerateRoads();
+    Generator->GenerateRoadsFromSplines();
     AddInfo(Generator->Status);
     ARoadScene* Scene{Generator->GeneratedRoadScene};
     if (!TestNotNull(TEXT("RoadBuilder scene generated"), Scene)) return false;
@@ -78,7 +78,7 @@ bool FRoadBuilderNetworkTest::RunTest(const FString& Parameters)
     }
     Generator->Preset->JunctionRadiusCm = 1500.0;
     Generator->Preset->RoadWidthScale = 1.25;
-    Generator->GenerateRoads();
+    Generator->GenerateRoadsFromSplines();
     ARoadScene* AdjustedScene{Generator->GeneratedRoadScene};
     if (!TestNotNull(TEXT("Adjusted network generated"), AdjustedScene)) return false;
     double ExpectedRightWidth = 0.0;
@@ -117,15 +117,15 @@ bool FRoadBuilderNetworkTest::RunTest(const FString& Parameters)
         && LoopSections[0].NodeIds.Last() == LoopSections[1].NodeIds[0]
         && LoopSections[1].NodeIds.Last() == LoopSections[0].NodeIds[0]);
     Generator->Preset->JunctionRadiusCm = 0.0;
-    Generator->GenerateRoads();
+    Generator->GenerateRoadsFromSplines();
     TestTrue(TEXT("Invalid settings preserve network"), Generator->GeneratedRoadScene == Scene);
     Generator->Preset->JunctionRadiusCm = 1500.0;
     Generator->Preset->bGenerateJunctions = false;
-    Generator->GenerateRoads();
+    Generator->GenerateRoadsFromSplines();
     ARoadScene* NoJunctions{Generator->GeneratedRoadScene};
     TestTrue(TEXT("Junction generation can be disabled"), IsValid(NoJunctions) && NoJunctions->Junctions.IsEmpty());
     Generator->Preset->RoadStyle.Reset();
-    Generator->GenerateRoads();
+    Generator->GenerateRoadsFromSplines();
     TestTrue(TEXT("Missing style preserves existing scene"), Generator->GeneratedRoadScene == NoJunctions);
     return true;
 }
