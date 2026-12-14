@@ -45,12 +45,14 @@ public:
                 Test->TestEqual(TEXT("Completed operation reports full progress"), Actor->Progress, 1.0);
                 const FVector Center = Landscape->GetLoadedBounds().GetCenter();
                 Test->TestTrue(TEXT("Landscape remains centered horizontally"), FMath::Abs(Center.X) < 0.01 && FMath::Abs(Center.Y) < 0.01);
-                World->DestroyActor(Landscape);
+                Actor->DeleteGeneratedLandscape();
+                Test->TestFalse(TEXT("Delete button clears generated Landscape"), Actor->SpawnedLandscape.IsValid());
+                Test->TestEqual(TEXT("Delete button clears resolution"), Actor->Resolution, FIntPoint{});
             }
         }
         else
         {
-            Test->TestEqual(TEXT("Actor reports cancellation"), Actor->Status, FString(TEXT("Cancelled")));
+            Test->TestEqual(TEXT("Deletion completes after cancellation"), Actor->Status, FString(TEXT("Deleted generated Landscape and assets")));
             Test->TestFalse(TEXT("Cancellation prevents Landscape creation"), Actor->SpawnedLandscape.IsValid());
         }
         World->DestroyActor(Actor);
@@ -77,6 +79,8 @@ bool FTerrainDownloadActorTest::RunTest(const FString&)
     if (!TestNotNull(TEXT("Terrain actor spawns"), CancelledActor)) return false;
     const UFunction* Button = CancelledActor->FindFunction(GET_FUNCTION_NAME_CHECKED(ALandscapeGenerator, GenerateLandscape));
     TestTrue(TEXT("Spawn Landscape button exposed in editor"), Button && Button->GetBoolMetaData(TEXT("CallInEditor")));
+    const UFunction* DeleteButton = CancelledActor->FindFunction(GET_FUNCTION_NAME_CHECKED(ALandscapeGenerator, DeleteGeneratedLandscape));
+    TestTrue(TEXT("Delete button exposed in editor"), DeleteButton && DeleteButton->GetBoolMetaData(TEXT("CallInEditor")));
     TestNull(TEXT("Separate heightmap preparation button removed"), CancelledActor->FindFunction(TEXT("DownloadPNG")));
     CancelledActor->HeightmapPreset = NewObject<UImagePipelinePreset>(CancelledActor);
     TestTrue(TEXT("Existing actors default to bounds input"), CancelledActor->HeightmapPreset->AreaInput == EImagePipelineAreaInput::Bounds);
@@ -94,7 +98,7 @@ bool FTerrainDownloadActorTest::RunTest(const FString&)
     TestTrue(TEXT("Spawn button returns while preparation is queued"), CancelledActor->bIsRunning);
     CancelledActor->GenerateLandscape();
     TestTrue(TEXT("Repeated press does not start another operation"), CancelledActor->bIsRunning);
-    CancelledActor->CancelDownload();
+    CancelledActor->DeleteGeneratedLandscape();
     ADD_LATENT_AUTOMATION_COMMAND(FWaitForTerrainActor(World, CancelledActor, this, false));
 
     FString BaseUrl;

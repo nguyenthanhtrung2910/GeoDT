@@ -52,9 +52,9 @@ public:
 	FString ImagerySavedFilePath;
 	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Results")
 	FIntPoint HeightmapResolution{};
-	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
+	UPROPERTY(VisibleInstanceOnly, Category="Pipeline|Results")
 	TObjectPtr<UTexture2D> ImportedImagery;
-	UPROPERTY(VisibleInstanceOnly, Transient, Category="Pipeline|Results")
+	UPROPERTY(VisibleInstanceOnly, Category="Pipeline|Results")
 	TObjectPtr<UMaterialInstanceConstant> ImageryMaterial;
 	UPROPERTY(VisibleInstanceOnly, Category="Pipeline|Results")
 	TWeakObjectPtr<ALandscape> SpawnedLandscape;
@@ -71,6 +71,9 @@ public:
 	UFUNCTION(CallInEditor, Category="Pipeline", meta=(DisplayName="Generate Landscape"))
 	void GenerateLandscape();
 
+    UFUNCTION(CallInEditor, Category="Pipeline", meta=(DisplayName="Delete Landscape"))
+    void DeleteGeneratedLandscape();
+
 	// Editor/game-thread operation; updates the generated Landscape and its metadata.
 	TOptional<FPipelineError> SpawnLandscape(const FHeightmapResult& Heightmap, bool bTrimPadding = false);
 	UFUNCTION(CallInEditor, Category="Pipeline")
@@ -80,8 +83,10 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
+    bool DeleteGeneratedContent();
 	TOptional<FPipelineError> ApplyImageryMaterial(const FImageryResult& Image, const FIntPoint& HeightmapSize,
 	                                               const FIntPoint& LandscapeSize);
 	void FinishRun(EPipelineResultStatus ResultStatus, const FPipelineError* Error = nullptr);
 	TOptional<FCancellationSource> ActiveCancellation;
+    bool bDeleteGeneratedWhenFinished = false;
 };

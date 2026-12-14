@@ -56,21 +56,59 @@ bool FWaitForImageryDownload::Update()
         Test->TestTrue(TEXT("Color texture uses sRGB"), Actor->ImportedImagery->SRGB);
     }
 	Saved.Close();
+    if (!bRegenerated && Actor->SpawnedLandscape.IsValid() && Actor->ImageryMaterial && Actor->ImportedImagery)
+    {
+        const TWeakObjectPtr<ALandscape> PreviousLandscape{Actor->SpawnedLandscape};
+        const FString PreviousMaterial = Actor->ImageryMaterial->GetPathName();
+        const FString PreviousTexture = Actor->ImportedImagery->GetPathName();
+        const int32 PreviousZoom = Actor->HeightmapPreset->ZoomLevel;
+        Actor->HeightmapPreset->ZoomLevel = -1;
+        Actor->GenerateLandscape();
+        Test->TestTrue(TEXT("Invalid settings preserve previous Landscape"), Actor->SpawnedLandscape == PreviousLandscape);
+        Test->TestNotNull(TEXT("Invalid settings preserve material"), Actor->ImageryMaterial.Get());
+        Test->TestNotNull(TEXT("Invalid settings preserve texture"), Actor->ImportedImagery.Get());
+        Actor->HeightmapPreset->ZoomLevel = PreviousZoom;
+        FString BaseUrl{};
+        FParse::Value(FCommandLine::Get(), TEXT("TerrainDownloadTestURL="), BaseUrl);
+        Actor->HeightmapPreset->TileUrlTemplate = BaseUrl + TEXT("/generator-height");
+        Actor->ImageryPreset->TileUrlTemplate = BaseUrl + TEXT("/imagery");
+        Actor->GenerateLandscape();
+        Test->TestTrue(TEXT("New generation started"), Actor->bIsRunning);
+        Test->TestTrue(TEXT("Previous Landscape removed before new generation"),
+            !PreviousLandscape.IsValid() || PreviousLandscape->IsActorBeingDestroyed());
+        Test->TestFalse(TEXT("New Landscape not spawned before completion"), Actor->SpawnedLandscape.IsValid());
+        if (auto* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
+        {
+            Test->TestFalse(TEXT("Previous material deleted before new generation"), Assets->DoesAssetExist(PreviousMaterial));
+            Test->TestFalse(TEXT("Previous texture deleted before new generation"), Assets->DoesAssetExist(PreviousTexture));
+        }
+        bRegenerated = true;
+        Deadline = FPlatformTime::Seconds() + 60;
+        return false;
+    }
 	IFileManager::Get().Delete(*Actor->ImagerySavedFilePath);
 	IFileManager::Get().Delete(*(Actor->ImagerySavedFilePath + TEXT(".aux.xml")));
 	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/PipelineImage.png")));
 	Test->TestTrue(TEXT("Landscape is created before imagery completes"), Actor->SpawnedLandscape.IsValid());
-	if (Actor->SpawnedLandscape.IsValid()) Actor->GetWorld()->DestroyActor(Actor->SpawnedLandscape.Get());
-	IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")));
-    auto* MaterialAsset = Actor->ImageryMaterial.Get();
-    auto* TextureAsset = Actor->ImportedImagery.Get();
+    const FString MaterialPath = Actor->ImageryMaterial ? Actor->ImageryMaterial->GetPathName() : FString{};
+    const FString TexturePath = Actor->ImportedImagery ? Actor->ImportedImagery->GetPathName() : FString{};
+    // Also cover assets from an older saved Landscape without retained generator references.
     Actor->ImageryMaterial = nullptr;
     Actor->ImportedImagery = nullptr;
+    Actor->DeleteGeneratedLandscape();
+    Test->TestFalse(TEXT("Generated Landscape deleted"), Actor->SpawnedLandscape.IsValid());
+    Test->TestNull(TEXT("Generated material reference cleared"), Actor->ImageryMaterial.Get());
+    Test->TestNull(TEXT("Generated texture reference cleared"), Actor->ImportedImagery.Get());
+    Test->TestEqual(TEXT("Result metadata cleared"), Actor->ImageryResolution, FIntPoint{});
     if (auto* Assets = GEditor->GetEditorSubsystem<UEditorAssetSubsystem>())
     {
-        if (MaterialAsset) Assets->DeleteLoadedAsset(MaterialAsset);
-        if (TextureAsset) Assets->DeleteLoadedAsset(TextureAsset);
+        if (!MaterialPath.IsEmpty()) Test->TestFalse(TEXT("Generated material asset deleted"), Assets->DoesAssetExist(MaterialPath));
+        if (!TexturePath.IsEmpty()) Test->TestFalse(TEXT("Generated texture asset deleted"), Assets->DoesAssetExist(TexturePath));
+        Test->TestTrue(TEXT("Parent material preserved"), Assets->DoesAssetExist(TEXT("/GeoSim/M_LandscapeImagery")));
     }
+    Actor->DeleteGeneratedLandscape();
+    Test->TestEqual(TEXT("Repeated deletion is harmless"), Actor->Status, FString{TEXT("Deleted generated Landscape and assets")});
+    IFileManager::Get().Delete(*(FPaths::ProjectSavedDir() / TEXT("TerrainTests/GeneratorHeight.lerc")));
 	Actor->GetWorld()->DestroyActor(Actor);
 	return true;
 }

@@ -3,6 +3,14 @@
 #include "Pipeline/ImagePipeline.h"
 #include "Components/SceneComponent.h"
 #include "Misc/Paths.h"
+#include "Landscape.h"
+#include "LandscapeInfo.h"
+#include "LandscapeProxy.h"
+#include "Engine/World.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInstanceConstant.h"
+#include "Editor.h"
+#include "Subsystems/EditorAssetSubsystem.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLandscapeGenerator, Log, All);
 
@@ -61,6 +69,8 @@ void ALandscapeGenerator::GenerateLandscape()
             return;
         }
 	}
+    // Validate/configure first so invalid settings cannot remove the previous result.
+    if (!DeleteGeneratedContent()) return;
 	const int32 StageCount = ImagePipeline ? 15 : 8;
 	const bool bTrim = bTrimLandscapePadding;
 	bIsRunning = true;
@@ -180,6 +190,12 @@ void ALandscapeGenerator::FinishRun(const EPipelineResultStatus ResultStatus, co
 {
 	ActiveCancellation.Reset();
 	bIsRunning = false;
+    if (bDeleteGeneratedWhenFinished)
+    {
+        bDeleteGeneratedWhenFinished = false;
+        DeleteGeneratedLandscape();
+        return;
+    }
 	if (ResultStatus == EPipelineResultStatus::Success) Progress = 1;
 	else if (ResultStatus == EPipelineResultStatus::Cancelled) Status = TEXT("Cancelled");
 	else if (Error)
@@ -208,4 +224,102 @@ void ALandscapeGenerator::BeginDestroy()
 {
 	if (ActiveCancellation.IsSet()) ActiveCancellation->Cancel();
 	Super::BeginDestroy();
+}
+
+void ALandscapeGenerator::DeleteGeneratedLandscape()
+{
+    check(IsInGameThread());
+    if (bIsRunning)
+    {
+        bDeleteGeneratedWhenFinished = true;
+        CancelDownload();
+        Status = TEXT("Cancelling generation before deleting generated Landscape and assets");
+        return;
+    }
+    DeleteGeneratedContent();
+}
+
+bool ALandscapeGenerator::DeleteGeneratedContent()
+{
+    check(IsInGameThread());
+    UWorld* World = GetWorld();
+    auto* Assets = GEditor ? GEditor->GetEditorSubsystem<UEditorAssetSubsystem>() : nullptr;
+    if (!World || World->WorldType != EWorldType::Editor || !Assets)
+    {
+        Status = TEXT("Deleting generated content requires an editor world");
+        return false;
+    }
+    Modify();
+
+    if (ALandscape* Landscape = SpawnedLandscape.Get())
+    {
+        // Recover references for Landscapes saved before the generator retained its assets.
+        if (!ImageryMaterial)
+        {
+            auto* Instance = Cast<UMaterialInstanceConstant>(Landscape->LandscapeMaterial);
+            if (Instance && Instance->GetPathName().StartsWith(TEXT("/Game/GeoSim/Generated/")))
+                ImageryMaterial = Instance;
+        }
+        if (!ImportedImagery && ImageryMaterial)
+        {
+            UTexture* Texture{};
+            if (ImageryMaterial->GetTextureParameterValue(FMaterialParameterInfo{TEXT("Imagery")}, Texture)
+                && Texture && Texture->GetPathName().StartsWith(TEXT("/Game/GeoSim/Generated/")))
+                ImportedImagery = Cast<UTexture2D>(Texture);
+        }
+        // Gather first: destroying a proxy changes the LandscapeInfo collection.
+        TArray<ALandscapeProxy*> Proxies{};
+        if (ULandscapeInfo* Info = Landscape->GetLandscapeInfo())
+            Info->ForEachLandscapeProxy([&Proxies, Landscape](ALandscapeProxy* Proxy)
+            {
+                if (Proxy && Proxy != Landscape) Proxies.Add(Proxy);
+                return true;
+            });
+        for (ALandscapeProxy* Proxy : Proxies)
+        {
+            if (!World->EditorDestroyActor(Proxy, true))
+            {
+                Status = TEXT("Cannot delete a generated Landscape proxy; retry deletion");
+                return false;
+            }
+        }
+        if (!World->EditorDestroyActor(Landscape, true))
+        {
+            Status = TEXT("Cannot delete the generated Landscape; retry deletion");
+            return false;
+        }
+    }
+    SpawnedLandscape.Reset();
+
+    // Drop this generator's references before asking the editor to delete the assets.
+    if (UMaterialInstanceConstant* Instance = ImageryMaterial.Get())
+    {
+        ImageryMaterial = nullptr;
+        if (!Assets->DeleteLoadedAsset(Instance))
+        {
+            if (IsValid(Instance)) ImageryMaterial = Instance;
+            Status = TEXT("Landscape deleted; cannot delete the generated Material Instance");
+            return false;
+        }
+    }
+    if (UTexture2D* Texture = ImportedImagery.Get())
+    {
+        ImportedImagery = nullptr;
+        if (!Assets->DeleteLoadedAsset(Texture))
+        {
+            if (IsValid(Texture)) ImportedImagery = Texture;
+            Status = TEXT("Landscape deleted; cannot delete the generated texture");
+            return false;
+        }
+    }
+    Resolution = HeightmapResolution = ImageryResolution = FIntPoint{};
+    MinElevationMeters = MaxElevationMeters = 0;
+    SavedFilePath.Empty();
+    ImagerySavedFilePath.Empty();
+    LandscapeCRS.Empty();
+    GeographicOrigin = FVector2D{};
+    GeographicToLandscape = FTransform::Identity;
+    Progress = 0;
+    Status = TEXT("Deleted generated Landscape and assets");
+    return true;
 }

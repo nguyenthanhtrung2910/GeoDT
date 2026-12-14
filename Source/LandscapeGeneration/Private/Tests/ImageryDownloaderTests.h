@@ -13,5 +13,6 @@ private:
 	ALandscapeGenerator* Actor;
 	FAutomationTestBase* Test;
 	double Deadline;
+    bool bRegenerated = false;
 };
 #endif

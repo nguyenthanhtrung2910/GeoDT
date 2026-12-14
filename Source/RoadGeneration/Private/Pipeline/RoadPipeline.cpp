@@ -20,27 +20,27 @@ THIRD_PARTY_INCLUDES_END
 
 bool FRoadPipeline::ReadLine(const OGRLineString& Line, double UnitsToCm, FRoadSplinePath& OutData) const
 {
-    const TArray<int64>* NodeIds{SourceWayNodeIds.Find(OutData.FeatureId)};
-    const int32 Count{Line.getNumPoints()};
-    if (Count < 2) return false;
-    OutData.bClosedLoop = Count > 2 && Line.getX(0) == Line.getX(Count - 1)
-        && Line.getY(0) == Line.getY(Count - 1);
-    const int32 UniqueCount{Count - (OutData.bClosedLoop ? 1 : 0)};
-    for (int32 Index = 0; Index < UniqueCount; ++Index)
-    {
-        const FVector Point{
-            (Line.getX(Index) - Params.Origin.X) * UnitsToCm,
-            (Line.getY(Index) - Params.Origin.Y) * UnitsToCm * (Params.bInvertY ? -1.0 : 1.0),
-            Params.ElevationCm
-        };
-        if (Point.ContainsNaN()) return false;
-        if (OutData.Points.IsEmpty() || !Point.Equals(OutData.Points.Last(), 0.001))
-        {
-            OutData.Points.Add(Point);
-            OutData.NodeIds.Add(NodeIds && NodeIds->Num() == Count ? (*NodeIds)[Index] : 0);
-        }
-    }
-    return OutData.Points.Num() >= (OutData.bClosedLoop ? 3 : 2);
+	const TArray<int64>* NodeIds{SourceWayNodeIds.Find(OutData.FeatureId)};
+	const int32 Count{Line.getNumPoints()};
+	if (Count < 2) return false;
+	OutData.bClosedLoop = Count > 2 && Line.getX(0) == Line.getX(Count - 1)
+		&& Line.getY(0) == Line.getY(Count - 1);
+	const int32 UniqueCount{Count - (OutData.bClosedLoop ? 1 : 0)};
+	for (int32 Index = 0; Index < UniqueCount; ++Index)
+	{
+		const FVector Point{
+			(Line.getX(Index) - Params.Origin.X) * UnitsToCm,
+			(Line.getY(Index) - Params.Origin.Y) * UnitsToCm * (Params.bInvertY ? -1.0 : 1.0),
+			Params.ElevationCm
+		};
+		if (Point.ContainsNaN()) return false;
+		if (OutData.Points.IsEmpty() || !Point.Equals(OutData.Points.Last(), 0.001))
+		{
+			OutData.Points.Add(Point);
+			OutData.NodeIds.Add(NodeIds && NodeIds->Num() == Count ? (*NodeIds)[Index] : 0);
+		}
+	}
+	return OutData.Points.Num() >= (OutData.bClosedLoop ? 3 : 2);
 }
 
 FRoadPipeline::FResult FRoadPipeline::Run(const FBlockContext& Context)
@@ -136,7 +136,10 @@ FRoadPipeline::FResult FRoadPipeline::Run(const FBlockContext& Context)
 			if (const FString* Tags = Attributes.Find(Field))
 			{
 				const FString Serialized{*Tags};
-				const FRegexPattern Pattern{TEXT("\"(highway|name|bridge|tunnel|layer|oneway|lanes|width|surface|junction)\"=>\"((?:[^\"\\\\]|\\\\.)*)\"")};
+				const FRegexPattern Pattern{
+					TEXT(
+						"\"(highway|name|bridge|tunnel|layer|oneway|lanes|width|surface|junction)\"=>\"((?:[^\"\\\\]|\\\\.)*)\"")
+				};
 				FRegexMatcher Matcher{Pattern, Serialized};
 				while (Matcher.FindNext())
 				{
@@ -153,13 +156,16 @@ FRoadPipeline::FResult FRoadPipeline::Run(const FBlockContext& Context)
 		const int32 PartCount{Type == wkbLineString ? 1 : Converted->toMultiLineString()->getNumGeometries()};
 		for (int32 Index = 0; Index < PartCount; ++Index)
 		{
-            const OGRLineString* Line{
-                Type == wkbLineString ? Converted->toLineString()
-                    : Converted->toMultiLineString()->getGeometryRef(Index)
-            };
-            FRoadSplinePath Path{.FeatureId = Feature->GetFID(), .Attributes = Attributes};
-            if (!ReadLine(*Line, UnitsToCm, Path))
-                return Fail(TEXT("InvalidRoad"), TEXT("Roads require at least two distinct finite points; loops require three."));
+			const OGRLineString* Line{
+				Type == wkbLineString
+					? Converted->toLineString()
+					: Converted->toMultiLineString()->getGeometryRef(Index)
+			};
+			FRoadSplinePath Path{.FeatureId = Feature->GetFID(), .Attributes = Attributes};
+			if (!ReadLine(*Line, UnitsToCm, Path))
+				return Fail(
+					TEXT("InvalidRoad"),
+					TEXT("Roads require at least two distinct finite points; loops require three."));
 			Paths.Add(MoveTemp(Path));
 		}
 	}
@@ -177,8 +183,9 @@ TOptional<FPipelineError> FRoadPipeline::Configure(const UDataAsset& Preset)
 	ClosePreparedDataset();
 	Output.Reset();
 	// CRS and origin are supplied by the selected landscape generator.
-	Params.FilePath = Settings->OSMFile.FilePath.IsEmpty() ? FString{}
-		: FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Settings->OSMFile.FilePath);
+	Params.FilePath = Settings->OSMFile.FilePath.IsEmpty()
+		                  ? FString{}
+		                  : FPaths::ConvertRelativePathToFull(FPaths::ProjectDir(), Settings->OSMFile.FilePath);
 	Params.LayerName = Settings->LayerName;
 	Params.AttributeFilter = Settings->AttributeFilter;
 	Params.bInvertY = Settings->bInvertY;
@@ -226,13 +233,13 @@ TOptional<FPipelineError> FRoadPipeline::PrepareOSM(FString& DatasetPath)
 		else if (FCStringAnsi::Strcmp(Child->pszValue, "way") == 0) Ways.Add(Child);
 		else if (FCStringAnsi::Strcmp(Child->pszValue, "relation") == 0) Relations.Add(Child);
 	}
-    for (CPLXMLNode* Way : Ways)
-    {
-        TArray<int64>& References{SourceWayNodeIds.FindOrAdd(FCStringAnsi::Atoi64(CPLGetXMLValue(Way, "id", "0")))};
-        for (CPLXMLNode* Ref = Way->psChild; Ref; Ref = Ref->psNext)
-            if (Ref->eType == CXT_Element && FCStringAnsi::Strcmp(Ref->pszValue, "nd") == 0)
-                References.Add(FCStringAnsi::Atoi64(CPLGetXMLValue(Ref, "ref", "0")));
-    }
+	for (CPLXMLNode* Way : Ways)
+	{
+		TArray<int64>& References{SourceWayNodeIds.FindOrAdd(FCStringAnsi::Atoi64(CPLGetXMLValue(Way, "id", "0")))};
+		for (CPLXMLNode* Ref = Way->psChild; Ref; Ref = Ref->psNext)
+			if (Ref->eType == CXT_Element && FCStringAnsi::Strcmp(Ref->pszValue, "nd") == 0)
+				References.Add(FCStringAnsi::Atoi64(CPLGetXMLValue(Ref, "ref", "0")));
+	}
 	bool bNormalize = false;
 	for (CPLXMLNode* Way : Ways)
 	{
