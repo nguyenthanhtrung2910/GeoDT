@@ -6,6 +6,6 @@ public class RoadGeneration : ModuleRules
     {
         PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
         PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine", "GDALBridge", "DataProcessing"]);
-        PrivateDependencyModuleNames.AddRange(["GDALLibrary", "TerrainDownloader", "Landscape", "UnrealEd", "RoadBuilder", "PCG"]);
+        PrivateDependencyModuleNames.AddRange(["GDALLibrary", "LandscapeGeneration", "Landscape", "UnrealEd", "RoadBuilder", "PCG"]);
     }
 }

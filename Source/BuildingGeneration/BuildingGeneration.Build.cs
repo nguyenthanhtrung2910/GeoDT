@@ -10,7 +10,7 @@ public class BuildingGeneration : ModuleRules
 		// Load GDAL through its wrapper and link native API calls through GDALLibrary.
 		PrivateDependencyModuleNames.AddRange([
 			"GDALLibrary",
-			"TerrainDownloader",
+			"LandscapeGeneration",
 			"Landscape",
 			"UnrealEd",
 			"GeometryCore",
