@@ -34,6 +34,15 @@
 			"Name": "BuildingGeneration",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "RoadGeneration",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
+	],
+	"Plugins": [
+		{ "Name": "RoadBuilder", "Enabled": true },
+		{ "Name": "PCG", "Enabled": true }
 	]
 }
