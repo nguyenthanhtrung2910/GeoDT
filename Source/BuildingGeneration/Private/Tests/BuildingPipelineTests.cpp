@@ -32,7 +32,7 @@ bool FBuildingPipelineImportTest::RunTest(const FString& Parameters)
 		"<node id=\"3\" lat=\"1.001\" lon=\"1.001\"/>"
 		"<node id=\"4\" lat=\"1.001\" lon=\"1\"/>"
 		"<way id=\"10\"><nd ref=\"1\"/><nd ref=\"2\"/><nd ref=\"3\"/>"
-		"<nd ref=\"4\"/><nd ref=\"1\"/><tag k=\"building\" v=\"yes\"/></way></osm>")};
+		"<nd ref=\"4\"/><nd ref=\"1\"/><tag k=\"building\" v=\"yes\"/><tag k=\"height\" v=\"12.5\"/><tag k=\"building:levels\" v=\"4\"/></way></osm>")};
 	if (!TestTrue(TEXT("Write OSM fixture"), FFileHelper::SaveStringToFile(Fixture, *Path)))
 		return false;
 
@@ -60,6 +60,8 @@ bool FBuildingPipelineImportTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Configured elevation"), Footprint.Exterior.Points[0].Z, 25.0);
 	const FString* Building{Footprint.Attributes.Find(TEXT("building"))};
 	TestTrue(TEXT("Building attribute retained"), Building && *Building == TEXT("yes"));
+	TestEqual(TEXT("OSM height extracted from other_tags"), Footprint.Attributes.FindRef(TEXT("height")), FString{TEXT("12.5")});
+	TestEqual(TEXT("OSM levels extracted from other_tags"), Footprint.Attributes.FindRef(TEXT("building:levels")), FString{TEXT("4")});
 	TestTrue(TEXT("Rerun succeeds"), Pipeline.Run({}).GetStatus() == EPipelineResultStatus::Success);
 	TestEqual(TEXT("Rerun does not accumulate footprints"), Pipeline.Output.GetValue().Num(), 1);
 	TestTrue(TEXT("Explicit dataset close succeeds"), Pipeline.Dataset.Close());

@@ -46,7 +46,7 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 		"<node id=\"3\" lat=\"1.001\" lon=\"1.001\"/>"
 		"<node id=\"4\" lat=\"1.001\" lon=\"1\"/>"
 		"<way id=\"10\"><nd ref=\"1\"/><nd ref=\"2\"/><nd ref=\"3\"/>"
-		"<nd ref=\"4\"/><nd ref=\"1\"/><tag k=\"building\" v=\"yes\"/></way></osm>")};
+		"<nd ref=\"4\"/><nd ref=\"1\"/><tag k=\"building\" v=\"yes\"/><tag k=\"height\" v=\"12.5\"/><tag k=\"building:levels\" v=\"4\"/></way></osm>")};
 	if (!TestTrue(TEXT("Write fixture"), FFileHelper::SaveStringToFile(Fixture, *Path)))
 		return false;
 	Buildings->Preset->OSMFile.FilePath = Path;
@@ -55,6 +55,7 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	if (!TestEqual(TEXT("One building generated"), Buildings->GeneratedBuildings.Num(), 1))
 		return false;
 	ABuilding* Building{Buildings->GeneratedBuildings[0]};
+	TestEqual(TEXT("OSM height applied before mesh creation"), Building->BuildingHeightCm, 1250.0);
 	USplineComponent* Spline{Building->FootprintSpline};
 	TestTrue(TEXT("Building owns its spline"), Spline->GetOwner() == Building);
 	TestTrue(TEXT("Generator owns building"), Building->GetOwner() == Buildings);

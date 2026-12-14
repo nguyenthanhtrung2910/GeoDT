@@ -10,6 +10,13 @@ class BUILDINGGENERATION_API UBuildingPipelinePreset : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
+	double DefaultBuildingHeightCm = 300.0;
+	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
+	double FloorHeightCm = 300.0;
+
+	double ResolveBuildingHeightCm(const TMap<FString, FString>& Attributes) const;
+
 	UPROPERTY(EditAnywhere, Category="Import", meta=(FilePathFilter="osm"))
 	FFilePath OSMFile;
 	UPROPERTY(EditAnywhere, Category="Import")
@@ -24,4 +31,7 @@ public:
 	double PreviewHeightOffsetCm = 10.0;
 	UPROPERTY(EditAnywhere, Category="Placement")
 	bool bSkipUncoveredBuildings = true;
+
+private:
+	static TOptional<double> ParseHeightCm(const FString& Text);
 };

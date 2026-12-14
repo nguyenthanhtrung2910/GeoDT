@@ -60,6 +60,8 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		return;
 	}
 	if (LandscapeGenerator->bIsRunning || !FMath::IsFinite(Preset->PreviewHeightOffsetCm) || Preset->PreviewHeightOffsetCm < 0.0
+		|| !FMath::IsFinite(Preset->DefaultBuildingHeightCm) || Preset->DefaultBuildingHeightCm <= 0.0
+		|| !FMath::IsFinite(Preset->FloorHeightCm) || Preset->FloorHeightCm <= 0.0
 		|| LandscapeGenerator->GeographicToLandscape.ContainsNaN()
 		|| LandscapeGenerator->GeographicToLandscape.GetScale3D().GetAbsMin() <= SMALL_NUMBER)
 	{
@@ -136,6 +138,7 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		}
 		Building->SetActorLabel(FString::Printf(TEXT("Building_%lld_Part_%d"), Footprint.FeatureId, Index));
 		Building->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
+		Building->BuildingHeightCm = Preset->ResolveBuildingHeightCm(Footprint.Attributes);
 		Building->SetFootprint(Footprint);
 		NewBuildings.Add(Building);
 	}

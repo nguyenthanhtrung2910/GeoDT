@@ -1,4 +1,5 @@
 #include "Pipeline/BuildingPipeline.h"
+#include "Internationalization/Regex.h"
 #include "BuildingPipelinePreset.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
@@ -138,6 +139,25 @@ FBuildingPipeline::FResult FBuildingPipeline::Run(const FBlockContext& Context)
 			if (Feature->IsFieldSetAndNotNull(Index))
 				Attributes.Add(UTF8_TO_TCHAR(Feature->GetFieldDefnRef(Index)->GetNameRef()),
 				               UTF8_TO_TCHAR(Feature->GetFieldAsString(Index)));
+		}
+		// GDAL's default OSM config puts these keys in an HSTORE field, not separate columns.
+		for (const FString& Field : {FString{TEXT("other_tags")}, FString{TEXT("all_tags")}})
+		{
+			if (const FString* Tags = Attributes.Find(Field))
+			{
+				const FString Serialized{*Tags};
+				const FRegexPattern Pattern{TEXT("\"(height|building:levels)\"=>\"((?:[^\"\\\\]|\\\\.)*)\"")};
+				FRegexMatcher Matcher{Pattern, Serialized};
+				while (Matcher.FindNext())
+				{
+					const FString Key{Matcher.GetCaptureGroup(1)};
+					if (Attributes.Contains(Key)) continue;
+					FString Value{Matcher.GetCaptureGroup(2)};
+					Value.ReplaceInline(TEXT("\\\""), TEXT("\""));
+					Value.ReplaceInline(TEXT("\\\\"), TEXT("\\"));
+					Attributes.Add(Key, Value);
+				}
+			}
 		}
 		const int32 PartCount{Type == wkbPolygon ? 1 : Converted->toMultiPolygon()->getNumGeometries()};
 		for (int32 Index = 0; Index < PartCount; ++Index)
