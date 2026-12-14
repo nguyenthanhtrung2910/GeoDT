@@ -42,6 +42,16 @@ Smoothing may cut across original bends; section endpoints and shared junction n
 
 For editing previews, use **Generate Road Splines**, adjust them, and click **Generate Roads from Preview Splines**. Both routes use the same path validation, continuation merging, shared-node junctions, shape controls and undo behavior. Pipeline or placement failure keeps the existing generated network.
 
-**Remove Generated Roads and Splines** deletes this generator's generated RoadBuilder network (including junction links, props and grounds) and preview spline components. It clears the result references, supports undo, and works without an assigned preset or landscape generator. Other road scenes and untracked spline components are kept.
+**Remove Generated Roads and Splines** deletes this generator's generated RoadBuilder network (including junction links, props and grounds) and preview spline components. Native Landscape splines remain in place and are managed separately by their own buttons. It clears the result references, supports undo, and works without an assigned preset or landscape generator. Other road scenes and untracked spline components are kept.
 
 When generating roads, input validation finishes first, then the previous generated network is deleted before any new network actors are spawned. Deletion and creation share one undo transaction. If actor creation fails after deletion, undo restores the previous network.
+
+## Landscape splines from generated roads
+
+Click **Create Landscape Splines from Generated Roads** after generating RoadBuilder roads. It samples final RoadBuilder geometry, including junction connector curves, rather than imported preview components. Set **Landscape Spline Width Percent** (100% matches the generated full road width at each sample, including width scaling), **Landscape Spline Side Falloff Cm**, and **Landscape Spline Point Spacing Cm** on RoadGenerator in Details.
+
+Creates native Landscape control points and connected segments on the referenced landscape. Regeneration replaces only this generator's native splines; unrelated landscape splines are preserved. Road regeneration and road removal leave these native splines unchanged; only the Landscape spline create/delete buttons manage them. All changes support undo. Standard Landscape spline raise/lower settings are enabled; reserved spline layers follow Unreal's normal spline update behavior.
+
+**Delete Generated Landscape Splines** removes only this generator's tracked native Landscape control points and segments, retaining road meshes, preview splines, and manually authored Landscape splines. It supports undo and works without a preset. Creating Landscape splines already deletes the previous tracked set before creating replacements.
+
+**Landscape Spline Height Offset Cm** moves generated Landscape spline points vertically relative to the final RoadBuilder road surface baseline: positive raises them, negative lowers them, and zero follows the road elevation. The offset is applied in world centimeters after the road actor transform. Recreate Landscape splines to apply changes.

@@ -5,6 +5,10 @@
 #include "RoadPipelinePreset.h"
 #include "RoadSplineComponent.h"
 #include "Landscape.h"
+#include "LandscapeSplinesComponent.h"
+#include "LandscapeSplineControlPoint.h"
+#include "LandscapeSplineSegment.h"
+#include "Algo/Sort.h"
 #include "LandscapeGenerator.h"
 #include "LandscapeHeightfieldCollisionComponent.h"
 #include "Components/SceneComponent.h"
@@ -201,6 +205,171 @@ void ARoadGenerator::GenerateRoadSplines()
     }
     MarkPackageDirty();
     Status = ImportStatus + FString::Printf(TEXT(" Created %d preview splines."), GeneratedSplines.Num());
+}
+
+void ARoadGenerator::RemoveLandscapeSplines()
+{
+    TSet<ULandscapeSplinesComponent*> Changed{};
+    for (ULandscapeSplineSegment* Segment : GeneratedLandscapeSplineSegments)
+    {
+        if (!IsValid(Segment)) continue;
+        ULandscapeSplinesComponent* Component{Cast<ULandscapeSplinesComponent>(Segment->GetOuter())};
+        if (!Component) continue;
+        Component->Modify();
+        Segment->Modify();
+        for (auto& Connection : Segment->Connections)
+            if (ULandscapeSplineControlPoint* Point = Connection.ControlPoint)
+            {
+                Point->Modify();
+                Point->ConnectedSegments.RemoveAll([Segment](const FLandscapeSplineConnection& Link) { return Link.Segment == Segment; });
+            }
+        Segment->DeleteSplinePoints();
+        Component->GetSegments().Remove(Segment);
+        Changed.Add(Component);
+    }
+    for (ULandscapeSplineControlPoint* Point : GeneratedLandscapeSplinePoints)
+    {
+        if (!IsValid(Point) || !Point->ConnectedSegments.IsEmpty()) continue;
+        ULandscapeSplinesComponent* Component{Cast<ULandscapeSplinesComponent>(Point->GetOuter())};
+        if (!Component) continue;
+        Component->Modify();
+        Point->Modify();
+        Point->DeleteSplinePoints();
+        Component->GetControlPoints().Remove(Point);
+        Changed.Add(Component);
+    }
+    GeneratedLandscapeSplineSegments.Reset();
+    GeneratedLandscapeSplinePoints.Reset();
+    for (ULandscapeSplinesComponent* Component : Changed)
+    {
+        Component->RebuildAllSplines(false);
+        Component->MarkPackageDirty();
+    }
+}
+
+void ARoadGenerator::DeleteGeneratedLandscapeSplines()
+{
+    check(IsInGameThread());
+    if (!GetWorld() || GetWorld()->WorldType != EWorldType::Editor)
+    {
+        Status = TEXT("Deleting Landscape splines requires an editor world.");
+        return;
+    }
+    if (GeneratedLandscapeSplinePoints.IsEmpty() && GeneratedLandscapeSplineSegments.IsEmpty())
+    {
+        Status = TEXT("No generated Landscape splines to delete.");
+        return;
+    }
+    const FScopedTransaction Transaction{NSLOCTEXT("RoadGeneration", "DeleteLandscapeSplines", "Delete generated Landscape splines")};
+    Modify();
+    RemoveLandscapeSplines();
+    MarkPackageDirty();
+    Status = TEXT("Deleted generated Landscape splines.");
+}
+
+void ARoadGenerator::CreateLandscapeSplines()
+{
+    check(IsInGameThread());
+    ALandscape* Landscape{IsValid(LandscapeGenerator) ? LandscapeGenerator->SpawnedLandscape.Get() : nullptr};
+    if (!GetWorld() || GetWorld()->WorldType != EWorldType::Editor || !IsValid(GeneratedRoadScene)
+        || GeneratedRoadScene->GetOwner() != this || !IsValid(Landscape) || Landscape->GetWorld() != GetWorld())
+    {
+        Status = TEXT("Assign the referenced landscape and generate RoadBuilder roads first.");
+        return;
+    }
+    if (!FMath::IsFinite(LandscapeSplineHeightOffsetCm) || !FMath::IsFinite(LandscapeSplineWidthPercent) || LandscapeSplineWidthPercent < 0.01
+        || !FMath::IsFinite(LandscapeSplineSideFalloffCm) || LandscapeSplineSideFalloffCm < 0.0
+        || !FMath::IsFinite(LandscapeSplinePointSpacingCm) || LandscapeSplinePointSpacingCm < 1.0)
+    {
+        Status = TEXT("Use a finite height offset, positive Landscape spline width and spacing, and nonnegative falloff.");
+        return;
+    }
+    TArray<AActor*> Actors{};
+    GeneratedRoadScene->GetAttachedActors(Actors, true, true);
+    TArray<ARoadActor*> Roads{};
+    for (AActor* Actor : Actors)
+        if (ARoadActor* Road = Cast<ARoadActor>(Actor); IsValid(Road) && Road->Length() > 0.01)
+            Roads.Add(Road);
+    if (Roads.IsEmpty())
+    {
+        Status = TEXT("The generated network has no road curves.");
+        return;
+    }
+    const FScopedTransaction Transaction{NSLOCTEXT("RoadGeneration", "LandscapeSplines", "Create Landscape splines from generated roads")};
+    Modify();
+    Landscape->Modify();
+    if (!Landscape->GetSplinesComponent()) Landscape->CreateSplineComponent(FVector::OneVector);
+    ULandscapeSplinesComponent* Component{Landscape->GetSplinesComponent()};
+    if (!Component)
+    {
+        Status = TEXT("Could not create the Landscape splines component.");
+        return;
+    }
+    const FTransform Transform{Component->GetComponentTransform()};
+    const FVector Scale{Transform.GetScale3D().GetAbs()};
+    if (Transform.ContainsNaN() || Scale.GetMin() <= SMALL_NUMBER || !FMath::IsNearlyEqual(Scale.X, Scale.Y, 0.0001))
+    {
+        Status = TEXT("Landscape spline component requires a valid transform and uniform horizontal scale.");
+        return;
+    }
+    // Delete tracked points and segments before allocating their replacements.
+    RemoveLandscapeSplines();
+    Component->SetFlags(RF_Transactional);
+    Component->Modify();
+    for (ARoadActor* Road : Roads)
+    {
+        const double Length{Road->Length()};
+        TArray<double> Distances{0.0, Length};
+        for (double Distance = LandscapeSplinePointSpacingCm; Distance < Length; Distance += LandscapeSplinePointSpacingCm)
+            Distances.Add(Distance);
+        for (const FRoadSegment& Segment : Road->RoadSegments) Distances.Add(Segment.Dist);
+        Distances.Sort();
+        TArray<double> Samples{};
+        for (double Distance : Distances)
+            if (Samples.IsEmpty() || Distance - Samples.Last() > 0.01) Samples.Add(Distance);
+        ULandscapeSplineControlPoint* Previous = nullptr;
+        for (double Distance : Samples)
+        {
+            const FVector2D XY{Road->GetPos(Distance)};
+            const FVector World{Road->GetActorTransform().TransformPosition(FVector{XY.X, XY.Y, Road->GetHeight(Distance)})
+                + FVector{0.0, 0.0, LandscapeSplineHeightOffsetCm}};
+            ULandscapeSplineControlPoint* Point{NewObject<ULandscapeSplineControlPoint>(Component, NAME_None, RF_Transactional)};
+            Point->Location = Transform.InverseTransformPosition(World);
+            Point->Rotation = Transform.InverseTransformVector(Road->GetActorTransform().TransformVector(Road->GetDir(Distance))).Rotation();
+            const double RoadWidth{FMath::Abs(Road->GetRoadBorder(0)->GetOffset(Distance)
+                - Road->GetRoadBorder(1)->GetOffset(Distance))
+                * Road->GetActorTransform().TransformVector(Road->GetRight(Distance)).Size()};
+            Point->Width = RoadWidth * LandscapeSplineWidthPercent * 0.005 / Scale.X;
+            Point->SideFalloff = LandscapeSplineSideFalloffCm / Scale.X;
+            Point->EndFalloff = LandscapeSplineSideFalloffCm / Scale.X;
+            Point->bRaiseTerrain = true;
+            Point->bLowerTerrain = true;
+            Component->GetControlPoints().Add(Point);
+            GeneratedLandscapeSplinePoints.Add(Point);
+            if (Previous)
+            {
+                ULandscapeSplineSegment* Segment{NewObject<ULandscapeSplineSegment>(Component, NAME_None, RF_Transactional)};
+                Segment->Connections[0].ControlPoint = Previous;
+                Segment->Connections[1].ControlPoint = Point;
+                const float Tangent{static_cast<float>(FVector::Distance(Previous->Location, Point->Location))};
+                Segment->Connections[0].TangentLen = Tangent;
+                Segment->Connections[1].TangentLen = Tangent;
+                Segment->bRaiseTerrain = true;
+                Segment->bLowerTerrain = true;
+                Previous->ConnectedSegments.Add(FLandscapeSplineConnection{Segment, 0});
+                Point->ConnectedSegments.Add(FLandscapeSplineConnection{Segment, 1});
+                Segment->AutoFlipTangents();
+                Component->GetSegments().Add(Segment);
+                GeneratedLandscapeSplineSegments.Add(Segment);
+            }
+            Previous = Point;
+        }
+    }
+    Component->RebuildAllSplines(false);
+    Component->MarkPackageDirty();
+    MarkPackageDirty();
+    Status = FString::Printf(TEXT("Created %d Landscape spline points and %d segments from %d generated road curves."),
+        GeneratedLandscapeSplinePoints.Num(), GeneratedLandscapeSplineSegments.Num(), Roads.Num());
 }
 
 void ARoadGenerator::RemoveGeneratedRoadsAndSplines()
