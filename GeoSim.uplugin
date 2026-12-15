@@ -43,6 +43,7 @@
 	],
 	"Plugins": [
 		{ "Name": "RoadBuilder", "Enabled": true },
-		{ "Name": "PCG", "Enabled": true }
+		{ "Name": "PCG", "Enabled": true },
+		{ "Name": "SplineArchitect", "Enabled": true }
 	]
 }

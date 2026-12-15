@@ -222,3 +222,63 @@ bool FRoadBuilderMergeTest::RunTest(const FString& Parameters)
     return true;
 }
 #endif
+
+#include "RoadMesh.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+#include "Engine/StaticMesh.h"
+#include "StaticMeshResources.h"
+#include "StaticMeshCompiler.h"
+#include "PackageTools.h"
+#include "UObject/SavePackage.h"
+#include "HAL/FileManager.h"
+#include "Misc/AutomationTest.h"
+#include "Misc/Guid.h"
+#include "Misc/PackageName.h"
+#include "Misc/ScopeExit.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadMeshPersistenceTest, "GeoSim.Roads.Mesh.SaveReload",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRoadMeshPersistenceTest::RunTest(const FString& Parameters)
+{
+    const FString PackageName{TEXT("/Game/Tests/RoadMesh_") + FGuid::NewGuid().ToString(EGuidFormats::Digits)};
+    const FString Filename{FPackageName::LongPackageNameToFilename(PackageName, FPackageName::GetAssetPackageExtension())};
+    ON_SCOPE_EXIT { IFileManager::Get().Delete(*Filename); };
+    UPackage* Package{CreatePackage(*PackageName)};
+    FStaticRoadMesh Builder{};
+    Builder.AddTriangles(nullptr, {FIndex3i{0, 1, 2}, FIndex3i{0, 2, 3}},
+        TArray<FVector>{FVector{100, 200, 300}, FVector{2100, 200, 300}, FVector{2100, 900, 320}, FVector{100, 900, 320}}, FVector::UpVector);
+    UStaticMesh* Mesh{Builder.CreateMesh(Package, TEXT("Road"), RF_Public | RF_Standalone)};
+    if (!TestNotNull(TEXT("Road mesh built"), Mesh)) return false;
+    const FBoxSphereBounds Before{Mesh->GetRenderData()->Bounds};
+    TestTrue(TEXT("Original render bounds finite"), !Before.Origin.ContainsNaN() && !Before.BoxExtent.ContainsNaN()
+        && FMath::IsFinite(Before.SphereRadius));
+    FSavePackageArgs Save{};
+    Save.TopLevelFlags = RF_Public | RF_Standalone;
+    Save.SaveFlags = SAVE_NoError;
+    if (!TestTrue(TEXT("Save road mesh"), UPackage::SavePackage(Package, Mesh, *Filename, Save))) return false;
+    FText Error{};
+    if (!TestTrue(TEXT("Reload road mesh package"), UPackageTools::ReloadPackages({Package}, Error,
+        EReloadPackagesInteractionMode::AssumePositive)))
+    {
+        AddError(Error.ToString());
+        return false;
+    }
+    UStaticMesh* Reloaded{LoadObject<UStaticMesh>(nullptr, *(PackageName + TEXT(".Road")))};
+    if (!TestNotNull(TEXT("Reloaded road mesh"), Reloaded)) return false;
+    FStaticMeshCompilingManager::Get().FinishCompilation({Reloaded});
+    const FStaticMeshRenderData* Data{Reloaded->GetRenderData()};
+    if (!TestNotNull(TEXT("Reloaded render resources"), Data)) return false;
+    TestTrue(TEXT("Reloaded bounds finite"), !Data->Bounds.Origin.ContainsNaN() && !Data->Bounds.BoxExtent.ContainsNaN()
+        && FMath::IsFinite(Data->Bounds.SphereRadius));
+    TestTrue(TEXT("Reload retains bounds"), Data->Bounds.Origin.Equals(Before.Origin, 0.01)
+        && Data->Bounds.BoxExtent.Equals(Before.BoxExtent, 0.01));
+    TestTrue(TEXT("Reload retains triangles"), !Data->LODResources.IsEmpty() && Data->LODResources[0].GetNumTriangles() == 2);
+    FStaticRoadMesh Degenerate{};
+    Degenerate.AddTriangles(nullptr, {FIndex3i{0, 1, 2}},
+        TArray<FVector>{FVector{0, 0, 0}, FVector{100, 0, 0}, FVector{200, 0, 0}}, FVector::UpVector);
+    TestNull(TEXT("Degenerate-only geometry is not attached as an invalid mesh"), Degenerate.CreateMesh(GetTransientPackage()));
+    return true;
+}
+#endif

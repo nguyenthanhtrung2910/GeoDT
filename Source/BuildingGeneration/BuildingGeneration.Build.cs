@@ -14,7 +14,8 @@ public class BuildingGeneration : ModuleRules
 			"Landscape",
 			"UnrealEd",
 			"GeometryCore",
-			"GeometryFramework"
+			"GeometryFramework",
+			"SplineArchitect"
 		]);
 	}
 }

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Engine/DataTable.h"
 #include "BuildingPipelinePreset.generated.h"
 
 UCLASS(BlueprintType)
@@ -10,6 +11,11 @@ class BUILDINGGENERATION_API UBuildingPipelinePreset : public UDataAsset
 	GENERATED_BODY()
 
 public:
+	UPROPERTY(EditAnywhere, Category="Generation")
+	bool bUseSplineArchitect = false;
+	UPROPERTY(EditAnywhere, Category="Generation", meta=(EditCondition="bUseSplineArchitect", EditConditionHides, RowType="/Script/SplineArchitect.BuildingPreset"))
+	FDataTableRowHandle SplineArchitectBuildingPreset;
+
 	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
 	double DefaultBuildingHeightCm = 300.0;
 	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
