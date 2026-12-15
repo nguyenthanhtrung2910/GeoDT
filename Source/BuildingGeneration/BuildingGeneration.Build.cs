@@ -6,7 +6,7 @@ public class BuildingGeneration : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine", "GDALBridge", "DataProcessing"]);
+		PublicDependencyModuleNames.AddRange(["Core", "CoreUObject", "Engine", "GDALBridge", "DataProcessing", "PCG"]);
 		// Load GDAL through its wrapper and link native API calls through GDALLibrary.
 		PrivateDependencyModuleNames.AddRange([
 			"GDALLibrary",
