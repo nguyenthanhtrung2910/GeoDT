@@ -1,5 +1,22 @@
 #include "BuildingPipelinePreset.h"
 #include "Internationalization/Regex.h"
+#include "WallComponent.h"
+
+void UBuildingPipelinePreset::ConfigureWallLayer(UWallComponent& Layer, double BuildingHeightCm) const
+{
+	Layer.WallMesh = WallMesh;
+	Layer.PostMesh = PostMesh;
+	Layer.CornerMesh = CornerMesh;
+	Layer.FillerMeshes = FillerMeshes;
+	Layer.WallLengthCm = WallLengthCm;
+	Layer.NumFloors = FMath::Max(1, NumFloors);
+	Layer.WallHeightCm = BuildingHeightCm / Layer.NumFloors;
+	Layer.FillerGapToleranceCm = FillerGapToleranceCm;
+	Layer.CornerMergeDistanceCm = CornerMergeDistanceCm;
+	Layer.bDeformCornerMesh = bDeformCornerMesh;
+	Layer.CornerSourceYawDegrees = CornerSourceYawDegrees;
+	Layer.CornerYawOffsetDegrees = CornerYawOffsetDegrees;
+}
 
 TOptional<double> UBuildingPipelinePreset::ParseHeightCm(const FString& Text)
 {

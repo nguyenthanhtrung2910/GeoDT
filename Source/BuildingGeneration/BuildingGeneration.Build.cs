@@ -15,7 +15,8 @@ public class BuildingGeneration : ModuleRules
 			"UnrealEd",
 			"GeometryCore",
 			"GeometryFramework",
-			"SplineArchitect"
+			"MeshConversion",
+			"MeshDescription"
 		]);
 	}
 }

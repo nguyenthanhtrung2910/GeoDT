@@ -6,6 +6,7 @@
 
 class USplineComponent;
 class UDynamicMeshComponent;
+class UWallComponent;
 struct FBuildingSplineFootprint;
 struct FBuildingSplineRing;
 
@@ -16,6 +17,17 @@ class BUILDINGGENERATION_API ABuilding : public AActor
 
 public:
 	ABuilding();
+	UPROPERTY(EditInstanceOnly, Category="Building|Wall Layers", meta=(ToolTip="Bottom-to-top order. Select each Wall Component in the component tree to configure its meshes, height and floor count."))
+	TArray<TObjectPtr<UWallComponent>> WallLayers;
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Building|Wall Layers")
+	FString WallLayerStatus;
+	UFUNCTION(CallInEditor, Category="Building|Wall Layers")
+	void AddWallLayer();
+	UFUNCTION(CallInEditor, Category="Building|Wall Layers")
+	void RemoveLastWallLayer();
+	UFUNCTION(BlueprintCallable, CallInEditor, Category="Building|Wall Layers")
+	void GenerateWallLayers();
+	virtual void OnConstruction(const FTransform& Transform) override;
 
 	UPROPERTY(VisibleAnywhere, Category="Building|Footprint")
 	TObjectPtr<USplineComponent> FootprintSpline;
@@ -38,7 +50,7 @@ public:
 	TMap<FString, FString> Attributes;
 
 	// Copies projected world-space rings and source metadata into this actor.
-	void SetFootprint(const FBuildingSplineFootprint& Footprint);
+	void SetFootprint(const FBuildingSplineFootprint& Footprint, bool bPreferModularWalls = false);
 
 private:
 	static void FillSpline(USplineComponent& Spline, const FBuildingSplineRing& Ring);

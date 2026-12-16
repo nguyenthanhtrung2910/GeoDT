@@ -10,8 +10,6 @@ class ABuilding;
 class UBuildingPipelinePreset;
 class USplineComponent;
 struct FBuildingSplineRing;
-struct FBuildingSplineFootprint;
-class ASplineArchitectBuilding;
 
 UCLASS()
 class BUILDINGGENERATION_API ABuildingGenerator : public AActor
@@ -34,8 +32,6 @@ public:
 	FString Status{TEXT("Ready")};
 	UPROPERTY(VisibleInstanceOnly, Category="Buildings|Results")
 	TArray<TObjectPtr<ABuilding>> GeneratedBuildings;
-	UPROPERTY(VisibleInstanceOnly, Category="Buildings|Results")
-	TArray<TObjectPtr<ASplineArchitectBuilding>> GeneratedArchitectBuildings;
 
 	UFUNCTION(CallInEditor, Category="Buildings", meta=(DisplayName="Generate Building Splines"))
 	void GenerateBuildingSplines();
@@ -46,5 +42,4 @@ private:
 	TArray<TObjectPtr<USplineComponent>> GeneratedSplines;
 
 	bool ProjectRing(FBuildingSplineRing& Ring, const ALandscape& Landscape) const;
-	ASplineArchitectBuilding* SpawnArchitectBuilding(const FBuildingSplineFootprint& Footprint, int32 PartIndex);
 };
