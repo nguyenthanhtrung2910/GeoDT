@@ -10,11 +10,12 @@ struct FPCGFootprintPolygon
 	TArray<FVector2D> Vertices;
 	FBox2D Bounds = FBox2D(ForceInit);
 
-	bool Initialize(const UPCGSplineData& Spline, double Tolerance)
+	bool Initialize(const UPCGSplineData& Spline, const double Tolerance)
 	{
 		if (!Spline.SplineStruct.IsClosedLoop()) return false;
 		TArray<FVector> Polyline;
-		if (!Spline.SplineStruct.ConvertSplineToPolyLine(ESplineCoordinateSpace::World, FMath::Square(Tolerance), Polyline)) return false;
+		if (!Spline.SplineStruct.ConvertSplineToPolyLine(ESplineCoordinateSpace::World, FMath::Square(Tolerance),
+		                                                 Polyline)) return false;
 		for (const FVector& Position : Polyline)
 		{
 			if (!FMath::IsFinite(Position.X) || !FMath::IsFinite(Position.Y)) return false;
@@ -28,7 +29,8 @@ struct FPCGFootprintPolygon
 		for (int32 Index = 0; Index < Vertices.Num(); ++Index)
 		{
 			Bounds += Vertices[Index];
-			TwiceArea += FVector2D::CrossProduct(Vertices[Index] - Origin, Vertices[(Index + 1) % Vertices.Num()] - Origin);
+			TwiceArea += FVector2D::CrossProduct(Vertices[Index] - Origin,
+			                                     Vertices[(Index + 1) % Vertices.Num()] - Origin);
 		}
 		Bounds = Bounds.ExpandBy(0.01);
 		return FMath::Abs(TwiceArea) > UE_DOUBLE_SMALL_NUMBER;
@@ -44,10 +46,13 @@ struct FPCGFootprintPolygon
 			const FVector2D B = Vertices[Index];
 			const FVector2D Edge = B - A;
 			const double LengthSquared = Edge.SizeSquared();
-			const double Alpha = LengthSquared > 0 ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / LengthSquared, 0.0, 1.0) : 0;
+			const double Alpha = LengthSquared > 0
+				                     ? FMath::Clamp(FVector2D::DotProduct(Point - A, Edge) / LengthSquared, 0.0, 1.0)
+				                     : 0;
 			// Treat edges and vertices as excluded too, within 0.01 cm.
 			if ((Point - (A + Alpha * Edge)).SizeSquared() <= 0.0001) return true;
-			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * Edge.X / Edge.Y) bInside = !bInside;
+			if ((A.Y > Point.Y) != (B.Y > Point.Y) && Point.X < A.X + (Point.Y - A.Y) * Edge.X / Edge.Y) bInside = !
+				bInside;
 		}
 		return bInside;
 	}
@@ -64,10 +69,11 @@ struct FPCGFootprintIndex
 		int32 Left = INDEX_NONE;
 		int32 Right = INDEX_NONE;
 	};
+
 	TArray<FPCGFootprintPolygon> Polygons;
 	TArray<FNode> Nodes;
 
-	int32 Build(int32 Start, int32 Count)
+	int32 Build(const int32 Start, const int32 Count)
 	{
 		const int32 NodeIndex = Nodes.AddDefaulted();
 		Nodes[NodeIndex].Start = Start;
@@ -77,10 +83,11 @@ struct FPCGFootprintIndex
 		{
 			const FVector2D Size = Nodes[NodeIndex].Bounds.GetSize();
 			const int32 Axis = Size.X >= Size.Y ? 0 : 1;
-			Algo::Sort(MakeArrayView(Polygons).Slice(Start, Count), [Axis](const FPCGFootprintPolygon& A, const FPCGFootprintPolygon& B)
-			{
-				return A.Bounds.GetCenter()[Axis] < B.Bounds.GetCenter()[Axis];
-			});
+			Algo::Sort(MakeArrayView(Polygons).Slice(Start, Count),
+			           [Axis](const FPCGFootprintPolygon& A, const FPCGFootprintPolygon& B)
+			           {
+				           return A.Bounds.GetCenter()[Axis] < B.Bounds.GetCenter()[Axis];
+			           });
 			const int32 Left = Build(Start, Count / 2);
 			const int32 Right = Build(Start + Count / 2, Count - Count / 2);
 			Nodes[NodeIndex].Left = Left;
@@ -116,25 +123,38 @@ FPCGElementPtr UPCGExcludePointsInsideSplinesSettings::CreateElement() const
 
 bool FPCGExcludePointsInsideSplinesElement::ExecuteInternal(FPCGContext* Context) const
 {
-	const UPCGExcludePointsInsideSplinesSettings* Settings = Context->GetInputSettings<UPCGExcludePointsInsideSplinesSettings>();
+	const UPCGExcludePointsInsideSplinesSettings* Settings = Context->GetInputSettings<
+		UPCGExcludePointsInsideSplinesSettings>();
 	if (!Settings) return true;
-	const double Tolerance = FMath::IsFinite(Settings->CurveTolerance) ? FMath::Max(0.1, Settings->CurveTolerance) : 1.0;
+	const double Tolerance = FMath::IsFinite(Settings->CurveTolerance)
+		                         ? FMath::Max(0.1, Settings->CurveTolerance)
+		                         : 1.0;
 	FPCGFootprintIndex Footprints;
 	int32 InvalidSplines = 0;
 	for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(TEXT("Splines")))
 	{
 		const UPCGSplineData* Spline = Cast<UPCGSplineData>(Input.Data);
 		FPCGFootprintPolygon Polygon;
-		if (!Spline || !Polygon.Initialize(*Spline, Tolerance)) { ++InvalidSplines; continue; }
+		if (!Spline || !Polygon.Initialize(*Spline, Tolerance))
+		{
+			++InvalidSplines;
+			continue;
+		}
 		Footprints.Polygons.Add(MoveTemp(Polygon));
 	}
 	if (InvalidSplines > 0)
-		UE_LOG(LogPCG, Warning, TEXT("Exclude Points Inside Splines: ignored %d open, degenerate, or invalid spline inputs."), InvalidSplines);
+		UE_LOG(LogPCG, Warning,
+	       TEXT("Exclude Points Inside Splines: ignored %d open, degenerate, or invalid spline inputs."),
+	       InvalidSplines);
 	if (!Footprints.Polygons.IsEmpty()) Footprints.Build(0, Footprints.Polygons.Num());
 	for (const FPCGTaggedData& Input : Context->InputData.GetInputsByPin(TEXT("Points")))
 	{
 		const UPCGBasePointData* Points = Cast<UPCGBasePointData>(Input.Data);
-		if (!Points) { UE_LOG(LogPCG, Error, TEXT("Exclude Points Inside Splines: Points input must contain point data.")); continue; }
+		if (!Points)
+		{
+			UE_LOG(LogPCG, Error, TEXT("Exclude Points Inside Splines: Points input must contain point data."));
+			continue;
+		}
 		FPCGTaggedData& Output = Context->OutputData.TaggedData.Add_GetRef(Input);
 		Output.Pin = PCGPinConstants::DefaultOutputLabel;
 		if (Footprints.Polygons.IsEmpty()) continue;

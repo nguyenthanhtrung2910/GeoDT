@@ -73,13 +73,23 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Footprint is a default subobject"), Spline->HasAnyFlags(RF_DefaultSubObject));
 	// Non-flat terrain exposes off-by-one errors in centered raster padding and pixel centers.
 	const FVector FirstPoint{Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::World)};
-	const double SampleX{(111319.490793 - 111302.0) / 4.0};
-	const double SampleY{(111578.0 - 111325.142866) / 4.0};
-	const double ExpectedGround{5000.0 + (SampleX * 50.0 + SampleY * 20.0) * 10000.0 / 65534.0};
-	TestTrue(TEXT("Projected onto fitted sloping terrain with preview offset"),
-		FMath::IsNearlyEqual(FirstPoint.Z, ExpectedGround + 10.0, 0.3));
+	const double MeanSampleX{((111319.490793 + 111430.810284) * 0.5 - 111302.0) / 4.0};
+	const double MeanSampleY{(111578.0 - (111325.142866 + 111436.479332) * 0.5) / 4.0};
+	const double ExpectedMeanGround{5000.0 + (MeanSampleX * 50.0 + MeanSampleY * 20.0) * 10000.0 / 65534.0};
+	TestTrue(TEXT("Footprint is leveled to mean projected terrain height with preview offset"),
+		FMath::IsNearlyEqual(FirstPoint.Z, ExpectedMeanGround + 10.0, 0.3));
+	double SignedDoubleArea{};
+	for (int32 Index = 0; Index < Spline->GetNumberOfSplinePoints(); ++Index)
+	{
+		const FVector A{Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World) - FirstPoint};
+		const FVector B{Spline->GetLocationAtSplinePoint((Index + 1) % Spline->GetNumberOfSplinePoints(), ESplineCoordinateSpace::World) - FirstPoint};
+		TestTrue(TEXT("All spline points share the mean height"), FMath::IsNearlyZero(A.Z));
+		SignedDoubleArea += A.X * B.Y - A.Y * B.X;
+	}
+	TestTrue(TEXT("Imported spline is clockwise in XY"), SignedDoubleArea < 0.0);
 	Buildings->GenerateBuildingSplines();
-	TestEqual(TEXT("Regeneration replaces buildings"), Buildings->GeneratedBuildings.Num(), 1);
+	if (!TestEqual(TEXT("Regeneration replaces buildings"), Buildings->GeneratedBuildings.Num(), 1)) return false;
+	ABuilding* Replacement{Buildings->GeneratedBuildings[0]};
 	TestTrue(TEXT("Previous building removed"), Building->IsActorBeingDestroyed());
 	TArray<USplineComponent*> Components{};
 	Buildings->GetComponents(Components);
@@ -89,6 +99,21 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 		&& IsValid(Buildings->GeneratedBuildings[0]) && Buildings->GeneratedBuildings[0] == Building);
 	TestTrue(TEXT("Undo restores spline ownership"), IsValid(Building->FootprintSpline)
 		&& Building->FootprintSpline->GetOwner() == Building);
+	GEditor->RedoTransaction();
+	TestTrue(TEXT("Redo restores the replacement building"), Buildings->GeneratedBuildings.Num() == 1
+		&& IsValid(Replacement) && Buildings->GeneratedBuildings[0] == Replacement && Building->IsActorBeingDestroyed());
+	GEditor->UndoTransaction();
+	ABuilding* ManualBuilding{World->SpawnActor<ABuilding>()};
+	Buildings->DeleteGeneratedBuildings();
+	TestTrue(TEXT("Delete clears only generated buildings"), Buildings->GeneratedBuildings.IsEmpty()
+		&& Building->IsActorBeingDestroyed() && IsValid(ManualBuilding));
+	GEditor->UndoTransaction();
+	TestTrue(TEXT("Undo delete restores the generated building"), Buildings->GeneratedBuildings.Num() == 1
+		&& IsValid(Building) && Buildings->GeneratedBuildings[0] == Building);
+	GEditor->RedoTransaction();
+	TestTrue(TEXT("Redo delete removes the generated building again"), Buildings->GeneratedBuildings.IsEmpty()
+		&& Building->IsActorBeingDestroyed() && IsValid(ManualBuilding));
+	GEditor->UndoTransaction();
 	Buildings->LandscapeGenerator = nullptr;
 	Buildings->GenerateBuildingSplines();
 	TestTrue(TEXT("Missing generator preserves buildings"), Buildings->GeneratedBuildings.Num() == 1
@@ -117,30 +142,40 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Imported building uses the preset mesh and generates panels"),
 		Layer->Preset == GroundPreset && Layer->bGenerationSucceeded && Layer->WallInstances->GetInstanceCount() > 0);
 	TestEqual(TEXT("Layer retains its configured floor height"), Layer->ResolveSettings().WallHeightCm, 0.0);
-	TestEqual(TEXT("Layer uses mesh height for each floor"), Layer->GetStackHeightCm(), 400.0);
-	TestEqual(TEXT("Building height is its layer height"), ModularBuilding->BuildingHeightCm, 400.0);
+	TestEqual(TEXT("Layer uses mesh height for each floor"), Layer->GetStackHeightCm(), 1300.0);
+	TestEqual(TEXT("Building height is its layer height"), ModularBuilding->BuildingHeightCm, 1300.0);
 	TestFalse(TEXT("Solid mesh does not cover modular walls"), ModularBuilding->BuildingMesh->IsVisible());
 	UWallGenerationPreset* UpperPreset{NewObject<UWallGenerationPreset>(Buildings->GenerationPreset)};
 	UpperPreset->Settings.WallMeshes = {Cube};
 	UpperPreset->Settings.WallHeightCm = 200.0;
 	Buildings->GenerationPreset->WallLayers.Add(FBuildingWallLayerPreset{.InlinePreset = UpperPreset});
 	TestEqual(TEXT("Separate generation settings keep OSM preset unchanged"), Buildings->Preset->WallLayers.Num(), 0);
+	Buildings->WallPresetIndex = 1;
 	Buildings->GenerateBuildingSplines();
-	if (!TestEqual(TEXT("One stacked building imported"), Buildings->GeneratedBuildings.Num(), 1)) return false;
-	ABuilding* StackedBuilding{Buildings->GeneratedBuildings[0]};
-	TestTrue(TEXT("Generated building retains the generation preset"),
-		StackedBuilding->BuildingGenerationPreset == Buildings->GenerationPreset);
-	if (!TestEqual(TEXT("Both preset entries generate layers"), StackedBuilding->WallLayers.Num(), 2)) return false;
-	const UWallComponent* Ground{StackedBuilding->WallLayers[0]};
-	const UWallComponent* Upper{StackedBuilding->WallLayers[1]};
-	TestTrue(TEXT("Both preset layers generated"), Ground->bGenerationSucceeded && Upper->bGenerationSucceeded);
-	TestTrue(TEXT("Upper layer starts after the configured ground stack"),
-		FMath::IsNearlyEqual(Upper->BaseHeightOffsetCm, 400.0));
-	TestTrue(TEXT("Building height is the sum of configured stacks"),
-		FMath::IsNearlyEqual(StackedBuilding->BuildingHeightCm, 600.0)
-		&& FMath::IsNearlyEqual(Upper->BaseHeightOffsetCm + Upper->GetStackHeightCm(), 600.0));
-	UpperPreset->Settings.WallMeshes.Reset();
-	TestTrue(TEXT("Generated inline preset is an independent copy"), Upper->ResolveSettings().WallMeshes[0] == Cube);
+	if (!TestEqual(TEXT("One building imported with the selected wall preset"), Buildings->GeneratedBuildings.Num(), 1)) return false;
+	ABuilding* SelectedBuilding{Buildings->GeneratedBuildings[0]};
+	if (!TestEqual(TEXT("OSM generation retains both preset layers"), SelectedBuilding->WallLayers.Num(), 2)) return false;
+	const UWallComponent* GroundLayer{SelectedBuilding->WallLayers[0]};
+	const UWallComponent* SelectedLayer{SelectedBuilding->WallLayers[1]};
+	TestEqual(TEXT("The unselected layer retains its preset floor count"), GroundLayer->ResolveSettings().NumFloors, 4);
+	TestEqual(TEXT("The selected layer stacks above the unselected layer"), SelectedLayer->BaseHeightOffsetCm, 400.0);
+	TestTrue(TEXT("Inline preset at index one generated"), SelectedLayer->bGenerationSucceeded);
+	TestEqual(TEXT("Selected floor height is preserved"), SelectedLayer->ResolveSettings().WallHeightCm, 200.0);
+	TestEqual(TEXT("1250 cm rounds to six 200 cm floors"), SelectedLayer->ResolveSettings().NumFloors, 6);
+	TestEqual(TEXT("Generation leaves the source preset floor count intact"), UpperPreset->Settings.NumFloors, 1);
+	TestEqual(TEXT("The building uses the full realized stack height"), SelectedBuilding->BuildingHeightCm, 1600.0);
+	Buildings->WallPresetIndex = 2;
+	Buildings->GenerateBuildingSplines();
+	TestTrue(TEXT("Invalid preset index preserves the previous building"),
+		Buildings->GeneratedBuildings.Num() == 1 && Buildings->GeneratedBuildings[0] == SelectedBuilding);
+	Buildings->WallPresetIndex = 1;
+	Buildings->DefaultNumFloors = 3;
+	const FString UntaggedFixture{Fixture.Replace(TEXT("<tag k=\"height\" v=\"12.5\"/><tag k=\"building:levels\" v=\"4\"/>"), TEXT(""))};
+	if (!TestTrue(TEXT("Write fixture without height or floor tags"), FFileHelper::SaveStringToFile(UntaggedFixture, *Path))) return false;
+	Buildings->GenerateBuildingSplines();
+	if (!TestEqual(TEXT("One untagged building imported"), Buildings->GeneratedBuildings.Num(), 1)) return false;
+	TestEqual(TEXT("Generator default adds three 200 cm floors above the 400 cm ground layer"), Buildings->GeneratedBuildings[0]->BuildingHeightCm, 1000.0);
+	Buildings->WallPresetIndex = 0;
 	Buildings->GenerationPreset->WallLayers.SetNum(1);
 	GroundPreset->Settings.WallLengthCm = 1000000.0;
 	Buildings->GenerateBuildingSplines();

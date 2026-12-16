@@ -16,7 +16,10 @@ struct FBuildingWallLayerPreset
 
 	UPROPERTY(EditAnywhere, Category="Wall Layer", meta=(ToolTip="An existing Wall Generation Preset asset."))
 	TObjectPtr<UWallGenerationPreset> Preset;
-	UPROPERTY(EditAnywhere, Instanced, Category="Wall Layer", meta=(ToolTip="Create a preset owned by this building preset. An inline preset takes precedence over the asset reference."))
+	UPROPERTY(EditAnywhere, Instanced, Category="Wall Layer",
+		meta=(ToolTip=
+			"Create a preset owned by this building preset. An inline preset takes precedence over the asset reference."
+		))
 	TObjectPtr<UWallGenerationPreset> InlinePreset;
 };
 
@@ -26,12 +29,15 @@ class BUILDINGGENERATION_API UBuildingPipelinePreset : public UDataAsset
 	GENERATED_BODY()
 
 public:
-	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
+	// Retain saved height defaults for the solid building fallback.
+	UPROPERTY()
 	double DefaultBuildingHeightCm = 300.0;
-	UPROPERTY(EditAnywhere, Category="Height", meta=(Units="cm", ClampMin="1"))
+	UPROPERTY()
 	double FloorHeightCm = 300.0;
 
 	double ResolveBuildingHeightCm(const TMap<FString, FString>& Attributes) const;
+	static int32 ResolveNumFloors(const TMap<FString, FString>& Attributes, double WallFloorHeightCm,
+	                              int32 DefaultNumFloors);
 
 	UPROPERTY(EditAnywhere, Category="Import", meta=(FilePathFilter="osm"))
 	FFilePath OSMFile;
@@ -48,7 +54,8 @@ public:
 	UPROPERTY(EditAnywhere, Category="Placement")
 	bool bSkipUncoveredBuildings = true;
 
-	UPROPERTY(EditAnywhere, Category="Modular Walls", meta=(ToolTip="Wall layers ordered from bottom to top. Imported height is divided in proportion to each layer's configured stack height."))
+	// Retain wall layer data serialized by earlier pipeline presets.
+	UPROPERTY()
 	TArray<FBuildingWallLayerPreset> WallLayers;
 
 	bool HasModularWalls() const;
@@ -83,4 +90,5 @@ private:
 	double CornerYawOffsetDegrees = 0.0;
 
 	static TOptional<double> ParseHeightCm(const FString& Text);
+	static TOptional<double> ReadBuildingLevels(const TMap<FString, FString>& Attributes);
 };

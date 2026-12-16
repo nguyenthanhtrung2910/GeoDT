@@ -19,13 +19,13 @@ class BUILDINGGENERATION_API ABuilding : public AActor
 
 public:
 	ABuilding();
-	UPROPERTY(EditInstanceOnly, Category="Building|Wall Layers")
+	UPROPERTY(EditInstanceOnly, Category="Building")
 	TObjectPtr<UBuildingGenerationPreset> BuildingGenerationPreset;
-	UPROPERTY(VisibleInstanceOnly, Category="Building|Wall Layers")
+	UPROPERTY(VisibleInstanceOnly, Category="Building")
 	TArray<TObjectPtr<UWallComponent>> WallLayers;
-	UPROPERTY(VisibleInstanceOnly, Transient, Category="Building|Wall Layers")
+	UPROPERTY(VisibleInstanceOnly, Transient, Category="Building")
 	FString WallLayerStatus;
-	UFUNCTION(BlueprintCallable, CallInEditor, Category="Building|Wall Layers")
+	UFUNCTION(BlueprintCallable, CallInEditor, Category="Building")
 	void GenerateWallLayers();
 	virtual void OnConstruction(const FTransform& Transform) override;
 
@@ -53,8 +53,13 @@ public:
 	void SetFootprint(const FBuildingSplineFootprint& Footprint, bool bPreferModularWalls = false);
 
 private:
+	friend class ABuildingGenerator;
 	friend class UBuildingPipelinePreset;
 	friend class UBuildingGenerationPreset;
+	UPROPERTY()
+	int32 ImportedWallPresetIndex = INDEX_NONE;
+	UPROPERTY()
+	int32 ImportedNumFloors = 0;
 	void ResizeWallLayers(int32 Count);
 	UWallComponent& AppendWallLayer();
 	static void FillSpline(USplineComponent& Spline, const FBuildingSplineRing& Ring);

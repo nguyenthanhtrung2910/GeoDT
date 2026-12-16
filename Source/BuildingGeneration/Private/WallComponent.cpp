@@ -31,7 +31,11 @@ void UWallComponent::GenerateWall()
 		Status = TEXT("Assign a spline owned by this component's actor.");
 		return;
 	}
-	if (!FMath::IsFinite(BaseHeightOffsetCm)) { Status = TEXT("Layer base height must be finite."); return; }
+	if (!FMath::IsFinite(BaseHeightOffsetCm))
+	{
+		Status = TEXT("Layer base height must be finite.");
+		return;
+	}
 	auto CreateInstances = [&](TObjectPtr<UInstancedStaticMeshComponent>& Component)
 	{
 		if (!IsValid(Component))
@@ -72,8 +76,14 @@ void UWallComponent::GenerateWall()
 		Status = TEXT("Filler gap tolerance must be finite and nonnegative.");
 		return;
 	}
-	if (!IsValid(Settings.WallMesh)) { Status = TEXT("Assign a wall panel mesh."); return; }
-	const double FloorHeight{Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm : Settings.WallMesh->GetBoundingBox().GetSize().Z};
+	if (!IsValid(Settings.WallMesh))
+	{
+		Status = TEXT("Assign a wall panel mesh.");
+		return;
+	}
+	const double FloorHeight{
+		Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm : Settings.WallMesh->GetBoundingBox().GetSize().Z
+	};
 	if (Settings.NumFloors > 1 && (!FMath::IsFinite(FloorHeight) || FloorHeight <= UE_DOUBLE_SMALL_NUMBER
 		|| !FMath::IsFinite(FloorHeight * (Settings.NumFloors - 1))))
 	{
@@ -86,7 +96,8 @@ void UWallComponent::GenerateWall()
 	if (IsValid(Settings.CornerMesh))
 	{
 		const FBox MeshBounds{Settings.CornerMesh->GetBoundingBox()};
-		if (!MeshBounds.IsValid || MeshBounds.Min.ContainsNaN() || MeshBounds.Max.ContainsNaN() || (!Settings.bDeformCornerMesh && !FMath::IsFinite(Settings.CornerYawOffsetDegrees)))
+		if (!MeshBounds.IsValid || MeshBounds.Min.ContainsNaN() || MeshBounds.Max.ContainsNaN() || (!Settings.
+			bDeformCornerMesh && !FMath::IsFinite(Settings.CornerYawOffsetDegrees)))
 		{
 			Status = TEXT("Corner mesh bounds and yaw offset must be finite.");
 			return;
@@ -117,7 +128,11 @@ void UWallComponent::GenerateWall()
 		PostAnchor = FVector{MeshBounds.GetCenter().X, MeshBounds.GetCenter().Y, MeshBounds.Min.Z};
 		if (Settings.WallHeightCm > 0.0)
 		{
-			if (MeshBounds.GetSize().Z <= UE_DOUBLE_SMALL_NUMBER) { Status = TEXT("Post mesh needs positive height."); return; }
+			if (MeshBounds.GetSize().Z <= UE_DOUBLE_SMALL_NUMBER)
+			{
+				Status = TEXT("Post mesh needs positive height.");
+				return;
+			}
 			PostScale.Z = Settings.WallHeightCm / MeshBounds.GetSize().Z;
 		}
 	}
@@ -127,7 +142,9 @@ void UWallComponent::GenerateWall()
 	{
 		if (!IsValid(Settings.PostMesh)) return;
 		// Snap only the lookup key to avoid duplicate posts at coincident joins.
-		const FVector Key{FMath::GridSnap(Position.X, 0.001), FMath::GridSnap(Position.Y, 0.001), FMath::GridSnap(Position.Z, 0.001)};
+		const FVector Key{
+			FMath::GridSnap(Position.X, 0.001), FMath::GridSnap(Position.Y, 0.001), FMath::GridSnap(Position.Z, 0.001)
+		};
 		if (PostLocations.Contains(Key)) return;
 		PostLocations.Add(Key);
 		const FQuat Rotation{FRotator{0.0, Direction.Rotation().Yaw, 0.0}.Quaternion()};
@@ -156,12 +173,21 @@ void UWallComponent::GenerateWall()
 		}
 		Placements.Emplace();
 	}
-	const FTransform SplineToInstances{Spline->GetComponentTransform().GetRelativeTransform(WallInstances->GetComponentTransform())};
+	const FTransform SplineToInstances{
+		Spline->GetComponentTransform().GetRelativeTransform(WallInstances->GetComponentTransform())
+	};
 	TArray<FVector> Points{};
 	for (int32 Index = 0; Index < Spline->GetNumberOfSplinePoints(); ++Index)
 	{
-		const FVector Point{SplineToInstances.TransformPosition(Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::Local)) + FVector{0, 0, BaseHeightOffsetCm}};
-		if (Point.ContainsNaN()) { Status = TEXT("Spline contains invalid coordinates."); return; }
+		const FVector Point{
+			SplineToInstances.TransformPosition(Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::Local))
+			+ FVector{0, 0, BaseHeightOffsetCm}
+		};
+		if (Point.ContainsNaN())
+		{
+			Status = TEXT("Spline contains invalid coordinates.");
+			return;
+		}
 		if (Points.IsEmpty() || !Points.Last().Equals(Point, 0.001)) Points.Add(Point);
 	}
 	const bool bClosed{Spline->IsClosedLoop()};
@@ -208,17 +234,26 @@ void UWallComponent::GenerateWall()
 				FDynamicMesh3& Mesh{DeformedCorners.Emplace_GetRef(CornerSource)};
 				const FVector Incoming{Points[Index] - Points[(Index + Points.Num() - 1) % Points.Num()]};
 				const FVector Outgoing{Points[(Index + 1) % Points.Num()] - Points[Index]};
-				if (!DeformCorner(Mesh, Incoming, Outgoing, FVector2D::ZeroVector, CornerArmLengths[Index], Settings.WallHeightCm)) return;
-				CornerAtPoint[Index] = CornerPlacements.Add(FTransform{FQuat::Identity, Points[Index], FVector::OneVector});
+				if (!DeformCorner(Mesh, Incoming, Outgoing, FVector2D::ZeroVector, CornerArmLengths[Index],
+				                  Settings.WallHeightCm)) return;
+				CornerAtPoint[Index] = CornerPlacements.Add(FTransform{
+					FQuat::Identity, Points[Index], FVector::OneVector
+				});
 				continue;
 			}
-			const FVector PreviousArm{(Points[(Index + Points.Num() - 1) % Points.Num()] - Points[Index]).GetSafeNormal2D()};
+			const FVector PreviousArm{
+				(Points[(Index + Points.Num() - 1) % Points.Num()] - Points[Index]).GetSafeNormal2D()
+			};
 			const FVector NextArm{(Points[(Index + 1) % Points.Num()] - Points[Index]).GetSafeNormal2D()};
 			// Fall back to the outgoing arm when horizontal projection has no bisector.
 			FVector Bisector{(PreviousArm + NextArm).GetSafeNormal()};
 			if (Bisector.IsNearlyZero()) Bisector = NextArm;
-			const FQuat Rotation{FRotator{0.0, Bisector.Rotation().Yaw + Settings.CornerYawOffsetDegrees, 0.0}.Quaternion()};
-			CornerAtPoint[Index] = CornerPlacements.Add(FTransform{Rotation, Points[Index] - Rotation.RotateVector(CornerAnchor * CornerScale), CornerScale});
+			const FQuat Rotation{
+				FRotator{0.0, Bisector.Rotation().Yaw + Settings.CornerYawOffsetDegrees, 0.0}.Quaternion()
+			};
+			CornerAtPoint[Index] = CornerPlacements.Add(FTransform{
+				Rotation, Points[Index] - Rotation.RotateVector(CornerAnchor * CornerScale), CornerScale
+			});
 		}
 	}
 	int32 TotalPanels = 0;
@@ -237,7 +272,11 @@ void UWallComponent::GenerateWall()
 		const int32 EndIndex{(Run + 1) % Points.Num()};
 		const FVector Delta{Points[EndIndex] - Points[Run]};
 		const double RunLength{Delta.Size()};
-		if (!FMath::IsFinite(RunLength)) { Status = TEXT("Spline length is invalid."); return; }
+		if (!FMath::IsFinite(RunLength))
+		{
+			Status = TEXT("Spline length is invalid.");
+			return;
+		}
 		if (RunLength <= UE_DOUBLE_SMALL_NUMBER) continue;
 		const FVector Direction{Delta / RunLength};
 		const FQuat Rotation{FRotationMatrix::MakeFromX(Direction).ToQuat()};
@@ -254,18 +293,23 @@ void UWallComponent::GenerateWall()
 		auto CornerReach = [&](int32 PointIndex, const FVector& Arm, bool bOutgoing)
 		{
 			if (CornerAtPoint[PointIndex] == INDEX_NONE) return 0.0;
-			if (Settings.bDeformCornerMesh) return bOutgoing ? CornerArmLengths[PointIndex].Y : CornerArmLengths[PointIndex].X;
+			if (Settings.bDeformCornerMesh) return bOutgoing
+				                                       ? CornerArmLengths[PointIndex].Y
+				                                       : CornerArmLengths[PointIndex].X;
 			FTransform Transform{CornerPlacements[CornerAtPoint[PointIndex]]};
 			Transform.AddToTranslation(-Points[PointIndex]);
 			return FMath::Max(0.0, Reach(Settings.CornerMesh->GetBoundingBox(), Transform, Arm));
 		};
 		const double StartTrim{!bClosed && Run == 0 ? FMath::Max(0.0, PostForward) : CornerReach(Run, Direction, true)};
-		const double EndTrim{!bClosed && Run == Runs - 1 ? FMath::Max(0.0, PostBackward) : CornerReach(EndIndex, -Direction, false)};
+		const double EndTrim{
+			!bClosed && Run == Runs - 1 ? FMath::Max(0.0, PostBackward) : CornerReach(EndIndex, -Direction, false)
+		};
 		const double Length{FMath::Max(0.0, RunLength - StartTrim - EndTrim)};
 		if (Settings.bDeformCornerMesh && (CornerAtPoint[Run] != INDEX_NONE || CornerAtPoint[EndIndex] != INDEX_NONE)
 			&& StartTrim + EndTrim > RunLength + 0.001)
 		{
-			Status = TEXT("Corner wings are too wide for an adjacent spline run. Increase its length or use a narrower corner strip.");
+			Status = TEXT(
+				"Corner wings are too wide for an adjacent spline run. Increase its length or use a narrower corner strip.");
 			return;
 		}
 		if (Length <= UE_DOUBLE_SMALL_NUMBER) continue;
@@ -273,7 +317,11 @@ void UWallComponent::GenerateWall()
 		// Charge a post for every panel, then credit the absent trailing post.
 		const double Budget{Length + PostWidth};
 		const double CountValue{FMath::FloorToDouble(Budget / (Lengths[0] + PostWidth) + 1.e-8)};
-		if (CountValue > PanelLimit - TotalPanels) { Status = TEXT("Wall exceeds the 100,000 panel limit including all floors."); return; }
+		if (CountValue > PanelLimit - TotalPanels)
+		{
+			Status = TEXT("Wall exceeds the 100,000 panel limit including all floors.");
+			return;
+		}
 		const int32 MainCount{static_cast<int32>(CountValue)};
 		const double Remainder{FMath::Max(0.0, Budget - MainCount * (Lengths[0] + PostWidth))};
 		// Bounded-resolution unbounded knapsack avoids greedy filler dead ends.
@@ -304,7 +352,9 @@ void UWallComponent::GenerateWall()
 		// Decorative bounds are rarely exact multiples: prefer fewer panels when
 		// the loss of coverage is within the user's tolerance, rather than many strips.
 		int32 Selected{Best};
-		const int32 FirstCandidate{static_cast<int32>(FMath::Max(0.0, Best - FMath::FloorToDouble(Settings.FillerGapToleranceCm / Step)))};
+		const int32 FirstCandidate{
+			static_cast<int32>(FMath::Max(0.0, Best - FMath::FloorToDouble(Settings.FillerGapToleranceCm / Step)))
+		};
 		for (int32 Candidate = Best - 1; Candidate >= FirstCandidate; --Candidate)
 			if (Choice[Candidate] != INDEX_NONE && PieceCount[Candidate] < PieceCount[Selected])
 				Selected = Candidate;
@@ -318,7 +368,11 @@ void UWallComponent::GenerateWall()
 			Filled += Lengths[Type] + PostWidth;
 			Best -= Weights[Type];
 		}
-		if (MainCount + Fillers.Num() > PanelLimit - TotalPanels) { Status = TEXT("Wall exceeds the 100,000 panel limit including all floors."); return; }
+		if (MainCount + Fillers.Num() > PanelLimit - TotalPanels)
+		{
+			Status = TEXT("Wall exceeds the 100,000 panel limit including all floors.");
+			return;
+		}
 		const double Gap{MainCount + Fillers.Num() > 0 ? FMath::Max(0.0, Remainder - Filled) : Length};
 		double UncoveredGap{Gap};
 		if (Settings.bDeformCornerMesh && MainCount + Fillers.Num() > 0)
@@ -368,8 +422,13 @@ void UWallComponent::GenerateWall()
 			const int32 Type{PanelTypes[Panel]};
 			const FBox MeshBounds{Meshes[Type]->GetBoundingBox()};
 			const FVector Anchor{MeshBounds.GetCenter().X, MeshBounds.GetCenter().Y, MeshBounds.Min.Z};
-			const FVector Scale{Lengths[Type] / MeshBounds.GetSize().X, 1.0, Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm / MeshBounds.GetSize().Z : 1.0};
-			const FVector Position{Start + Direction * (Distance + Lengths[Type] * 0.5) - Rotation.RotateVector(Anchor * Scale)};
+			const FVector Scale{
+				Lengths[Type] / MeshBounds.GetSize().X, 1.0,
+				Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm / MeshBounds.GetSize().Z : 1.0
+			};
+			const FVector Position{
+				Start + Direction * (Distance + Lengths[Type] * 0.5) - Rotation.RotateVector(Anchor * Scale)
+			};
 			Placements[Type].Add(FTransform{Rotation, Position, Scale});
 			Distance += Lengths[Type];
 			if (Panel + 1 < PanelTypes.Num())
@@ -390,7 +449,8 @@ void UWallComponent::GenerateWall()
 			Mesh = CornerSource;
 			const FVector Incoming{Points[Index] - Points[(Index + Points.Num() - 1) % Points.Num()]};
 			const FVector Outgoing{Points[(Index + 1) % Points.Num()] - Points[Index]};
-			if (!DeformCorner(Mesh, Incoming, Outgoing, CornerExtensions[Index], CornerArmLengths[Index], Settings.WallHeightCm)) return;
+			if (!DeformCorner(Mesh, Incoming, Outgoing, CornerExtensions[Index], CornerArmLengths[Index],
+			                  Settings.WallHeightCm)) return;
 		}
 	}
 	const int32 CornersPerFloor{CornerPlacements.Num()};
@@ -416,7 +476,8 @@ void UWallComponent::GenerateWall()
 			Placement.AddToTranslation(FVector{0.0, 0.0, Floor * FloorHeight});
 			Component->SetRelativeTransform(Placement * WallInstances->GetRelativeTransform());
 			TArray<UMaterialInterface*> Materials{};
-			for (const FStaticMaterial& Material : Settings.CornerMesh->GetStaticMaterials()) Materials.Add(Material.MaterialInterface);
+			for (const FStaticMaterial& Material : Settings.CornerMesh->GetStaticMaterials()) Materials.Add(
+				Material.MaterialInterface);
 			Component->ConfigureMaterialSet(Materials);
 			Component->SetTangentsType(EDynamicMeshComponentTangentsMode::AutoCalculated);
 			FDynamicMesh3 Mesh{DeformedCorners[Index]};
@@ -430,7 +491,9 @@ void UWallComponent::GenerateWall()
 	for (int32 Type = 1; Type < Meshes.Num(); ++Type)
 	{
 		if (Placements[Type].IsEmpty()) continue;
-		UInstancedStaticMeshComponent* Component{NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transactional)};
+		UInstancedStaticMeshComponent* Component{
+			NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transactional)
+		};
 		Component->SetupAttachment(this);
 		Component->SetRelativeTransform(WallInstances->GetRelativeTransform());
 		Component->SetStaticMesh(Meshes[Type]);
@@ -447,7 +510,12 @@ void UWallComponent::GenerateWall()
 	}
 	bGenerationSucceeded = true;
 	RunCount = Runs;
-	Status = FString::Printf(TEXT("Placed %d panels, %d posts and %d %s corners across %d runs on %d floors; floor spacing %.2f cm; unfilled length %.2f cm (centered at run ends)."), TotalPanels * Settings.NumFloors, PostPlacements.Num(), CornersPerFloor * Settings.NumFloors, Settings.bDeformCornerMesh ? TEXT("deformed") : TEXT("rigid"), Runs, Settings.NumFloors, FloorHeight, TotalGap * Settings.NumFloors);
+	Status = FString::Printf(
+		TEXT(
+			"Placed %d panels, %d posts and %d %s corners across %d runs on %d floors; floor spacing %.2f cm; unfilled length %.2f cm (centered at run ends)."),
+		TotalPanels * Settings.NumFloors, PostPlacements.Num(), CornersPerFloor * Settings.NumFloors,
+		Settings.bDeformCornerMesh ? TEXT("deformed") : TEXT("rigid"), Runs, Settings.NumFloors, FloorHeight,
+		TotalGap * Settings.NumFloors);
 }
 
 bool UWallComponent::PlaceWallVariants(const FWallGenerationSettings& Settings, const TArray<FTransform>& Placements)
@@ -485,14 +553,18 @@ bool UWallComponent::PlaceWallVariants(const FWallGenerationSettings& Settings, 
 	{
 		const int32 Index{Random.RandRange(0, Meshes.Num() - 1)};
 		const FVector Center{Placement.TransformPosition(MainAnchor)};
-		ByMesh[Index].Add(FTransform{Placement.GetRotation(),
-			Center - Placement.GetRotation().RotateVector(Anchors[Index] * Scales[Index]), Scales[Index]});
+		ByMesh[Index].Add(FTransform{
+			Placement.GetRotation(),
+			Center - Placement.GetRotation().RotateVector(Anchors[Index] * Scales[Index]), Scales[Index]
+		});
 	}
 	WallInstances->AddInstances(ByMesh[0], false, false);
 	for (int32 Index = 1; Index < Meshes.Num(); ++Index)
 	{
 		if (ByMesh[Index].IsEmpty()) continue;
-		UInstancedStaticMeshComponent* Component{NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transactional)};
+		UInstancedStaticMeshComponent* Component{
+			NewObject<UInstancedStaticMeshComponent>(GetOwner(), NAME_None, RF_Transactional)
+		};
 		Component->SetupAttachment(this);
 		Component->SetRelativeTransform(WallInstances->GetRelativeTransform());
 		Component->SetStaticMesh(Meshes[Index]);
@@ -517,7 +589,9 @@ bool UWallComponent::GenerateFloorAndRoof(const FWallGenerationSettings& Setting
 		for (int32 Index = 0; Index < Source->GetNumberOfSplinePoints(); ++Index)
 		{
 			if (Source->GetSplinePointType(Index) != ESplinePointType::Linear) return false;
-			const FVector Point{WorldToLocal.TransformPosition(Source->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World))};
+			const FVector Point{
+				WorldToLocal.TransformPosition(Source->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::World))
+			};
 			if (Point.ContainsNaN()) return false;
 			Polygon.AppendVertex(FVector2d{Point.X, Point.Y});
 			BaseZ = FMath::Max(BaseZ, Point.Z);
@@ -526,7 +600,8 @@ bool UWallComponent::GenerateFloorAndRoof(const FWallGenerationSettings& Setting
 		for (int32 A = 0; A < Polygon.VertexCount(); ++A)
 			for (int32 B = A + 1; B < Polygon.VertexCount(); ++B)
 				if (B != A + 1 && !(A == 0 && B == Polygon.VertexCount() - 1)
-					&& Polygon.Segment(A).Intersects(Polygon.Segment(B))) return false;
+					&& Polygon.Segment(A).Intersects(Polygon.Segment(B)))
+					return false;
 		return true;
 	};
 	FPolygon2d Exterior{};
@@ -591,7 +666,9 @@ bool UWallComponent::GenerateFloorAndRoof(const FWallGenerationSettings& Setting
 			for (int32 Corner = 0; Corner < 3; ++Corner)
 			{
 				const FVector3d Position{Mesh.GetVertex(Vertices[Corner])};
-				Elements[Corner] = UVs->AppendElement(FVector2f{static_cast<float>(Position.X / 100.0), static_cast<float>(Position.Y / 100.0)});
+				Elements[Corner] = UVs->AppendElement(FVector2f{
+					static_cast<float>(Position.X / 100.0), static_cast<float>(Position.Y / 100.0)
+				});
 			}
 			UVs->SetTriangle(TriangleId, Elements);
 		}
@@ -631,7 +708,7 @@ void UWallComponent::StackFloors(TArray<FTransform>& Placements, double FloorHei
 	}
 }
 
-void UWallComponent::MergeNearbyBends(TArray<FVector>& Points, bool bClosed, double MergeDistance) const
+void UWallComponent::MergeNearbyBends(TArray<FVector>& Points, bool bClosed, double MergeDistance)
 {
 	if (MergeDistance <= 0.0 || Points.Num() < 4) return;
 	const int32 Count{Points.Num()};
@@ -645,7 +722,11 @@ void UWallComponent::MergeNearbyBends(TArray<FVector>& Points, bool bClosed, dou
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const double Length{FVector::DistSquared(Points[Index], Points[(Index + 1) % Count])};
-			if (Length > Longest) { Longest = Length; First = (Index + 1) % Count; }
+			if (Length > Longest)
+			{
+				Longest = Length;
+				First = (Index + 1) % Count;
+			}
 		}
 	}
 	for (int32 Index = 0; Index < Count; ++Index) Ordered.Add(Points[(First + Index) % Count]);
@@ -710,9 +791,17 @@ void UWallComponent::MergeNearbyBends(TArray<FVector>& Points, bool bClosed, dou
 bool UWallComponent::PrepareCornerSource(UE::Geometry::FDynamicMesh3& Mesh, const FWallGenerationSettings& Settings)
 {
 	using namespace UE::Geometry;
-	if (!FMath::IsFinite(Settings.CornerSourceYawDegrees)) { Status = TEXT("Corner source yaw must be finite."); return false; }
+	if (!FMath::IsFinite(Settings.CornerSourceYawDegrees))
+	{
+		Status = TEXT("Corner source yaw must be finite.");
+		return false;
+	}
 	const FMeshDescription* Description{Settings.CornerMesh->GetMeshDescription(0)};
-	if (!Description) { Status = TEXT("Corner mesh has no LOD0 source geometry to copy."); return false; }
+	if (!Description)
+	{
+		Status = TEXT("Corner mesh has no LOD0 source geometry to copy.");
+		return false;
+	}
 	FMeshDescriptionToDynamicMesh Converter{};
 	Converter.bUseCompactedPolygonGroupIDValues = true;
 	TArray<int32> SectionMaterials{};
@@ -720,14 +809,22 @@ bool UWallComponent::PrepareCornerSource(UE::Geometry::FDynamicMesh3& Mesh, cons
 		SectionMaterials.Add(Settings.CornerMesh->GetSectionInfoMap().Get(0, Section).MaterialIndex);
 	Converter.SetPolygonGroupToMaterialIndexMap(SectionMaterials);
 	Converter.Convert(Description, Mesh);
-	if (Mesh.VertexCount() == 0) { Status = TEXT("Corner mesh source is empty."); return false; }
+	if (Mesh.VertexCount() == 0)
+	{
+		Status = TEXT("Corner mesh source is empty.");
+		return false;
+	}
 	const FVector BuildScale{Settings.CornerMesh->GetSourceModel(0).BuildSettings.BuildScale3D};
 	const FQuat SourceRotation{FRotator{0.0, Settings.CornerSourceYawDegrees, 0.0}.Quaternion()};
 	FBox MeshBounds{ForceInit};
 	for (int32 Vertex : Mesh.VertexIndicesItr())
 	{
 		const FVector Position{SourceRotation.RotateVector(FVector{Mesh.GetVertex(Vertex)} * BuildScale)};
-		if (Position.ContainsNaN()) { Status = TEXT("Corner source has invalid vertices."); return false; }
+		if (Position.ContainsNaN())
+		{
+			Status = TEXT("Corner source has invalid vertices.");
+			return false;
+		}
 		Mesh.SetVertex(Vertex, Position);
 		MeshBounds += Position;
 	}
@@ -760,7 +857,8 @@ bool UWallComponent::PrepareCornerSource(UE::Geometry::FDynamicMesh3& Mesh, cons
 	return true;
 }
 
-bool UWallComponent::DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVector& Incoming, const FVector& Outgoing, const FVector2D& Extensions, FVector2D& ArmLengths, double TargetHeight)
+bool UWallComponent::DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVector& Incoming, const FVector& Outgoing,
+                                  const FVector2D& Extensions, FVector2D& ArmLengths, double TargetHeight)
 {
 	using namespace UE::Geometry;
 	const FVector In{Incoming.GetSafeNormal2D()};
@@ -778,7 +876,9 @@ bool UWallComponent::DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVect
 	const double HalfWidth{MeshBounds.Max.X};
 	const double HalfDepth{FMath::Max(FMath::Abs(MeshBounds.Min.Y), FMath::Abs(MeshBounds.Max.Y))};
 	// Extend the wings for acute bends rather than collapsing thick geometry at the miter.
-	const double ArmLength{FMath::Max(HalfWidth, FMath::Abs(FVector::DotProduct(Miter - OutNormal, Out)) * HalfDepth + 0.1)};
+	const double ArmLength{
+		FMath::Max(HalfWidth, FMath::Abs(FVector::DotProduct(Miter - OutNormal, Out)) * HalfDepth + 0.1)
+	};
 	const FVector2D SlopeFactors{Incoming.Size() / Incoming.Size2D(), Outgoing.Size() / Outgoing.Size2D()};
 	ArmLengths = FVector2D{ArmLength * SlopeFactors.X + Extensions.X, ArmLength * SlopeFactors.Y + Extensions.Y};
 	const double HeightScale{TargetHeight > 0.0 ? TargetHeight / MeshBounds.Max.Z : 1.0};
@@ -793,7 +893,7 @@ bool UWallComponent::DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVect
 		const double Along{P.X / HalfWidth * TargetLength};
 		const double Slope{bIncoming ? Incoming.Z / Incoming.Size2D() : Outgoing.Z / Outgoing.Size2D()};
 		Mesh.SetVertex(Vertex, Arm * Along + (Normal + (Miter - Normal) * Blend) * P.Y
-			+ FVector{0.0, 0.0, P.Z * HeightScale + Along * Slope});
+		               + FVector{0.0, 0.0, P.Z * HeightScale + Along * Slope});
 	}
 	// UV coordinates/material IDs survive; normals and render tangents follow the new geometry.
 	FMeshNormals::QuickRecomputeOverlayNormals(Mesh);
@@ -804,7 +904,9 @@ double UWallComponent::GetStackHeightCm() const
 {
 	const FWallGenerationSettings Settings{ResolveSettings()};
 	if (!IsValid(Settings.WallMesh) || Settings.NumFloors < 1) return 0.0;
-	const double Height{Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm : Settings.WallMesh->GetBoundingBox().GetSize().Z};
+	const double Height{
+		Settings.WallHeightCm > 0.0 ? Settings.WallHeightCm : Settings.WallMesh->GetBoundingBox().GetSize().Z
+	};
 	return Height * Settings.NumFloors;
 }
 
@@ -856,11 +958,13 @@ void UWallComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChang
 #endif
 
 
-void UWallComponent::SetImportedPreset(UWallGenerationPreset& Source, bool bCopyInlinePreset, double TotalHeightCm)
+void UWallComponent::SetImportedPreset(UWallGenerationPreset& Source, bool bCopyInlinePreset, double TotalHeightCm,
+                                       int32 NumFloorsOverride)
 {
 	OwnedPreset = bCopyInlinePreset ? DuplicateObject<UWallGenerationPreset>(&Source, this) : nullptr;
 	Preset = bCopyInlinePreset ? nullptr : &Source;
 	ImportedTotalHeightCm = TotalHeightCm;
+	ImportedNumFloors = NumFloorsOverride;
 }
 
 FWallGenerationSettings UWallComponent::ResolveSettings() const
@@ -888,6 +992,7 @@ FWallGenerationSettings UWallComponent::ResolveSettings() const
 		Settings.FillerGapToleranceCm = FillerGapToleranceCm;
 		Settings.bReverseSplineDirection = bReverseSplineDirection;
 	}
+	if (ImportedNumFloors > 0) Settings.NumFloors = ImportedNumFloors;
 	if (ImportedTotalHeightCm > 0.0 && Settings.NumFloors > 0)
 		Settings.WallHeightCm = ImportedTotalHeightCm / Settings.NumFloors;
 	return Settings;

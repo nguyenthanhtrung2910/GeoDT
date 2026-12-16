@@ -30,8 +30,11 @@ void UBuildingPipelinePreset::ConfigureWallLayers(ABuilding& Building) const
 			return;
 		}
 		const FWallGenerationSettings& Settings{LayerPreset->Settings};
-		const double FloorHeight{Settings.WallHeightCm == 0.0
-			? Settings.WallMesh->GetBoundingBox().GetSize().Z : Settings.WallHeightCm};
+		const double FloorHeight{
+			Settings.WallHeightCm == 0.0
+				? Settings.WallMesh->GetBoundingBox().GetSize().Z
+				: Settings.WallHeightCm
+		};
 		const double Height{FloorHeight * Settings.NumFloors};
 		if (Settings.NumFloors < 1 || !FMath::IsFinite(Height) || Height <= 0.0)
 		{
@@ -53,7 +56,7 @@ void UBuildingPipelinePreset::ConfigureWallLayers(ABuilding& Building) const
 	{
 		UWallComponent& Layer{*Building.WallLayers[Index]};
 		Layer.SetImportedPreset(*Presets[Index], IsValid(WallLayers[Index].InlinePreset),
-			Building.BuildingHeightCm * (Heights[Index] / TotalHeight));
+		                        Building.BuildingHeightCm * (Heights[Index] / TotalHeight));
 	}
 }
 
@@ -80,47 +83,63 @@ TOptional<double> UBuildingPipelinePreset::ParseHeightCm(const FString& Text)
 {
 	const FString Value{Text.TrimStartAndEnd().ToLower()};
 	const FRegexPattern Pattern{TEXT("^([0-9]+(?:\\.[0-9]+)?)\\s*(m|ft|')?$")};
-	FRegexMatcher Matcher{Pattern, Value};
-	if (Matcher.FindNext())
+	if (FRegexMatcher Matcher{Pattern, Value}; Matcher.FindNext())
 	{
-		double Number{};
-		if (LexTryParseString(Number, *Matcher.GetCaptureGroup(1)))
+		if (double Number{}; LexTryParseString(Number, *Matcher.GetCaptureGroup(1)))
 		{
 			const FString Unit{Matcher.GetCaptureGroup(2)};
-			const double Cm{Number * (Unit == TEXT("ft") || Unit == TEXT("'") ? 30.48 : 100.0)};
-			if (FMath::IsFinite(Cm) && Cm > 0.0) return Cm;
+			if (const double Cm{Number * (Unit == TEXT("ft") || Unit == TEXT("'") ? 30.48 : 100.0)}; FMath::IsFinite(Cm)
+				&& Cm > 0.0) return Cm;
 		}
 	}
 	const FRegexPattern Imperial{TEXT("^([0-9]+)\\s*'\\s*([0-9]+(?:\\.[0-9]+)?)\\s*(?:\"|'')$")};
-	FRegexMatcher FeetInches{Imperial, Value};
-	if (FeetInches.FindNext())
+	if (FRegexMatcher FeetInches{Imperial, Value}; FeetInches.FindNext())
 	{
-		double Feet{}, Inches{};
-		if (LexTryParseString(Feet, *FeetInches.GetCaptureGroup(1))
+		double Feet{};
+		if (double Inches{}; LexTryParseString(Feet, *FeetInches.GetCaptureGroup(1))
 			&& LexTryParseString(Inches, *FeetInches.GetCaptureGroup(2)) && Inches < 12.0)
 		{
-			const double Cm{Feet * 30.48 + Inches * 2.54};
-			if (FMath::IsFinite(Cm) && Cm > 0.0) return Cm;
+			if (const double Cm{Feet * 30.48 + Inches * 2.54}; FMath::IsFinite(Cm) && Cm > 0.0) return Cm;
 		}
 	}
 	return {};
 }
 
-double UBuildingPipelinePreset::ResolveBuildingHeightCm(const TMap<FString, FString>& Attributes) const
+TOptional<double> UBuildingPipelinePreset::ReadBuildingLevels(const TMap<FString, FString>& Attributes)
 {
-	if (const FString* Height = Attributes.Find(TEXT("height")))
-		if (const auto Cm = ParseHeightCm(*Height); Cm.IsSet()) return Cm.GetValue();
 	if (const FString* Levels = Attributes.Find(TEXT("building:levels")))
 	{
 		const FString Value{Levels->TrimStartAndEnd()};
 		const FRegexPattern Pattern{TEXT("^[0-9]+$")};
 		FRegexMatcher Matcher{Pattern, Value};
 		double Count{};
-		if (Matcher.FindNext() && LexTryParseString(Count, *Value) && Count > 0.0)
-		{
-			const double Cm{Count * FloorHeightCm};
-			if (FMath::IsFinite(Cm) && Cm > 0.0) return Cm;
-		}
+		if (Matcher.FindNext() && LexTryParseString(Count, *Value) && FMath::IsFinite(Count) && Count > 0.0)
+			return Count;
+	}
+	return {};
+}
+
+int32 UBuildingPipelinePreset::ResolveNumFloors(const TMap<FString, FString>& Attributes, double WallFloorHeightCm,
+                                                int32 DefaultNumFloors)
+{
+	if (FMath::IsFinite(WallFloorHeightCm) && WallFloorHeightCm > 0.0)
+		if (const FString* Height{Attributes.Find(TEXT("height"))})
+			if (const auto Cm{ParseHeightCm(*Height)}; Cm.IsSet())
+				return FMath::RoundToInt(FMath::Clamp(Cm.GetValue() / WallFloorHeightCm, 1.0,
+				                                      static_cast<double>(MAX_int32)));
+	if (const auto Levels{ReadBuildingLevels(Attributes)}; Levels.IsSet() && Levels.GetValue() <= MAX_int32)
+		return static_cast<int32>(Levels.GetValue());
+	return FMath::Max(1, DefaultNumFloors);
+}
+
+double UBuildingPipelinePreset::ResolveBuildingHeightCm(const TMap<FString, FString>& Attributes) const
+{
+	if (const FString* Height{Attributes.Find(TEXT("height"))})
+		if (const auto Cm{ParseHeightCm(*Height)}; Cm.IsSet()) return Cm.GetValue();
+	if (const auto Levels{ReadBuildingLevels(Attributes)}; Levels.IsSet())
+	{
+		const double Cm{Levels.GetValue() * FloorHeightCm};
+		if (FMath::IsFinite(Cm) && Cm > 0.0) return Cm;
 	}
 	return DefaultBuildingHeightCm;
 }

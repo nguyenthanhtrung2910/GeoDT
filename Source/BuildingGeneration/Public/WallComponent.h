@@ -9,7 +9,11 @@ class USplineComponent;
 class UStaticMesh;
 class UInstancedStaticMeshComponent;
 class UDynamicMeshComponent;
-namespace UE::Geometry { class FDynamicMesh3; }
+
+namespace UE::Geometry
+{
+	class FDynamicMesh3;
+}
 
 UCLASS(ClassGroup=(Building), meta=(BlueprintSpawnableComponent))
 class BUILDINGGENERATION_API UWallComponent : public USceneComponent
@@ -24,7 +28,8 @@ public:
 	UPROPERTY()
 	double ImportedTotalHeightCm = 0.0;
 	FWallGenerationSettings ResolveSettings() const;
-	void SetImportedPreset(UWallGenerationPreset& Source, bool bCopyInlinePreset, double TotalHeightCm);
+	void SetImportedPreset(UWallGenerationPreset& Source, bool bCopyInlinePreset, double TotalHeightCm,
+	                       int32 NumFloorsOverride = 0);
 	UPROPERTY(EditInstanceOnly, Category="Wall")
 	TObjectPtr<USplineComponent> Spline;
 	UPROPERTY(VisibleInstanceOnly, Category="Wall", meta=(Units="cm"))
@@ -88,12 +93,15 @@ public:
 #endif
 
 private:
+	UPROPERTY()
+	int32 ImportedNumFloors = 0;
 	bool PlaceWallVariants(const FWallGenerationSettings& Settings, const TArray<FTransform>& Placements);
 	bool GenerateFloorAndRoof(const FWallGenerationSettings& Settings);
 	UPROPERTY(Instanced)
 	TObjectPtr<UWallGenerationPreset> OwnedPreset;
 	void StackFloors(TArray<FTransform>& Placements, double FloorHeight, int32 FloorCount) const;
-	void MergeNearbyBends(TArray<FVector>& Points, bool bClosed, double MergeDistance) const;
+	static void MergeNearbyBends(TArray<FVector>& Points, bool bClosed, double MergeDistance);
 	bool PrepareCornerSource(UE::Geometry::FDynamicMesh3& Mesh, const FWallGenerationSettings& Settings);
-	bool DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVector& Incoming, const FVector& Outgoing, const FVector2D& Extensions, FVector2D& ArmLengths, double TargetHeight);
+	bool DeformCorner(UE::Geometry::FDynamicMesh3& Mesh, const FVector& Incoming, const FVector& Outgoing,
+	                  const FVector2D& Extensions, FVector2D& ArmLengths, double TargetHeight);
 };

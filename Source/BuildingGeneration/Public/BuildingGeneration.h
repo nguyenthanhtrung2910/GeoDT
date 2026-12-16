@@ -2,7 +2,7 @@
 
 #include "Modules/ModuleManager.h"
 
-class FWallDetails;
+class FPrioritizedCategoryDetails;
 
 // GDALBridge owns GDAL's lifetime; this module handles building generation.
 class BUILDINGGENERATION_API FBuildingGenerationModule : public IModuleInterface
