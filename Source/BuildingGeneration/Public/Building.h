@@ -7,6 +7,8 @@
 class USplineComponent;
 class UDynamicMeshComponent;
 class UWallComponent;
+class UBuildingPipelinePreset;
+class UBuildingGenerationPreset;
 struct FBuildingSplineFootprint;
 struct FBuildingSplineRing;
 
@@ -17,14 +19,12 @@ class BUILDINGGENERATION_API ABuilding : public AActor
 
 public:
 	ABuilding();
-	UPROPERTY(EditInstanceOnly, Category="Building|Wall Layers", meta=(ToolTip="Bottom-to-top order. Select each Wall Component in the component tree to configure its meshes, height and floor count."))
+	UPROPERTY(EditInstanceOnly, Category="Building|Wall Layers")
+	TObjectPtr<UBuildingGenerationPreset> BuildingGenerationPreset;
+	UPROPERTY(VisibleInstanceOnly, Category="Building|Wall Layers")
 	TArray<TObjectPtr<UWallComponent>> WallLayers;
 	UPROPERTY(VisibleInstanceOnly, Transient, Category="Building|Wall Layers")
 	FString WallLayerStatus;
-	UFUNCTION(CallInEditor, Category="Building|Wall Layers")
-	void AddWallLayer();
-	UFUNCTION(CallInEditor, Category="Building|Wall Layers")
-	void RemoveLastWallLayer();
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Building|Wall Layers")
 	void GenerateWallLayers();
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -33,7 +33,7 @@ public:
 	TObjectPtr<USplineComponent> FootprintSpline;
 	UPROPERTY(VisibleAnywhere, Category="Building|Geometry")
 	TObjectPtr<UDynamicMeshComponent> BuildingMesh;
-	UPROPERTY(EditAnywhere, Category="Building|Geometry", meta=(Units="cm", ClampMin="1"))
+	UPROPERTY(VisibleInstanceOnly, Category="Building|Geometry", meta=(Units="cm"))
 	double BuildingHeightCm = 300.0;
 	UPROPERTY(EditAnywhere, Category="Building|Geometry", meta=(Units="cm", ClampMin="0"))
 	double FoundationOffsetCm = 0.0;
@@ -53,5 +53,9 @@ public:
 	void SetFootprint(const FBuildingSplineFootprint& Footprint, bool bPreferModularWalls = false);
 
 private:
+	friend class UBuildingPipelinePreset;
+	friend class UBuildingGenerationPreset;
+	void ResizeWallLayers(int32 Count);
+	UWallComponent& AppendWallLayer();
 	static void FillSpline(USplineComponent& Spline, const FBuildingSplineRing& Ring);
 };

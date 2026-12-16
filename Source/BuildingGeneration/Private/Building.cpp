@@ -7,7 +7,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Materials/Material.h"
 #include "WallComponent.h"
-#include "ScopedTransaction.h"
+#include "BuildingGenerationPreset.h"
 
 ABuilding::ABuilding()
 {
@@ -25,10 +25,6 @@ ABuilding::ABuilding()
 		FootprintSpline->SetSplinePointType(Index, ESplinePointType::Linear, false);
 	}
 	FootprintSpline->UpdateSpline();
-	UWallComponent* Layer{CreateDefaultSubobject<UWallComponent>(TEXT("WallLayer"))};
-	Layer->SetupAttachment(GetRootComponent());
-	Layer->Spline = FootprintSpline;
-	WallLayers.Add(Layer);
 	BuildingMesh = CreateDefaultSubobject<UDynamicMeshComponent>(TEXT("BuildingMesh"));
 	BuildingMesh->SetupAttachment(GetRootComponent());
 	BuildingMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -80,7 +76,8 @@ void ABuilding::SetFootprint(const FBuildingSplineFootprint& Footprint, bool bPr
 	const bool bHasModularPanels{bPreferModularWalls && WallLayers.ContainsByPredicate([](const UWallComponent* Layer)
 	{
 		return IsValid(Layer) && Layer->bGenerationSucceeded
-			&& (Layer->WallInstances->GetInstanceCount() > 0 || !Layer->FillerInstances.IsEmpty());
+			&& (Layer->WallInstances->GetInstanceCount() > 0 || !Layer->WallVariantInstances.IsEmpty()
+				|| !Layer->FillerInstances.IsEmpty());
 	})};
 	if (bPreferModularWalls)
 	{
@@ -99,10 +96,8 @@ void ABuilding::OnConstruction(const FTransform& Transform)
 	GenerateWallLayers();
 }
 
-void ABuilding::AddWallLayer()
+UWallComponent& ABuilding::AppendWallLayer()
 {
-	const FScopedTransaction Transaction{NSLOCTEXT("BuildingGeneration", "AddWallLayer", "Add Building Wall Layer")};
-	Modify();
 	UWallComponent* Layer{NewObject<UWallComponent>(this, NAME_None, RF_Transactional)};
 	Layer->SetupAttachment(GetRootComponent());
 	Layer->Spline = FootprintSpline;
@@ -110,26 +105,30 @@ void ABuilding::AddWallLayer()
 	Layer->OnComponentCreated();
 	Layer->RegisterComponent();
 	WallLayers.Add(Layer);
-	GenerateWallLayers();
+	return *Layer;
 }
 
-void ABuilding::RemoveLastWallLayer()
+void ABuilding::ResizeWallLayers(int32 Count)
 {
-	if (WallLayers.IsEmpty()) return;
-	const FScopedTransaction Transaction{NSLOCTEXT("BuildingGeneration", "RemoveWallLayer", "Remove Building Wall Layer")};
-	Modify();
-	UWallComponent* Layer{WallLayers.Pop()};
-	if (IsValid(Layer) && Layer->GetOwner() == this)
+	while (WallLayers.Num() > Count)
 	{
-		Layer->Modify();
-		RemoveInstanceComponent(Layer);
-		Layer->DestroyComponent();
+		UWallComponent* Layer{WallLayers.Pop()};
+		if (IsValid(Layer) && Layer->GetOwner() == this)
+		{
+			RemoveInstanceComponent(Layer);
+			Layer->DestroyComponent();
+		}
 	}
-	GenerateWallLayers();
+	while (WallLayers.Num() < Count) AppendWallLayer();
 }
 
 void ABuilding::GenerateWallLayers()
 {
+	if (IsValid(BuildingGenerationPreset))
+		BuildingGenerationPreset->ConfigureWallLayers(*this);
+	else
+		ResizeWallLayers(0);
+
 	TSet<UWallComponent*> Seen{};
 	double BaseHeight{};
 	bool bFailed{};

@@ -8,6 +8,7 @@ class ALandscape;
 class ALandscapeGenerator;
 class ABuilding;
 class UBuildingPipelinePreset;
+class UBuildingGenerationPreset;
 class USplineComponent;
 struct FBuildingSplineRing;
 
@@ -21,6 +22,8 @@ public:
 
 	UPROPERTY(EditAnywhere, Category="Buildings|Import")
 	TObjectPtr<UBuildingPipelinePreset> Preset;
+	UPROPERTY(EditAnywhere, Category="Buildings|Generation")
+	TObjectPtr<UBuildingGenerationPreset> GenerationPreset;
 	UPROPERTY(EditInstanceOnly, Category="Buildings|Import")
 	TObjectPtr<ALandscapeGenerator> LandscapeGenerator;
 	UPROPERTY(VisibleInstanceOnly, Category="Buildings|Overpass", meta=(MultiLine="true"))

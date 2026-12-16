@@ -13,6 +13,7 @@ public class BuildingGeneration : ModuleRules
 			"LandscapeGeneration",
 			"Landscape",
 			"UnrealEd",
+			"PropertyEditor",
 			"GeometryCore",
 			"GeometryFramework",
 			"MeshConversion",

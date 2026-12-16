@@ -1,9 +1,67 @@
 #include "BuildingPipelinePreset.h"
+#include "Building.h"
 #include "Internationalization/Regex.h"
 #include "WallComponent.h"
+#include "Engine/StaticMesh.h"
 
-void UBuildingPipelinePreset::ConfigureWallLayer(UWallComponent& Layer, double BuildingHeightCm) const
+bool UBuildingPipelinePreset::HasModularWalls() const
 {
+	return !WallLayers.IsEmpty() || (IsValid(WallPreset) ? IsValid(WallPreset->Settings.WallMesh) : IsValid(WallMesh));
+}
+
+void UBuildingPipelinePreset::ConfigureWallLayers(ABuilding& Building) const
+{
+	if (WallLayers.IsEmpty())
+	{
+		Building.ResizeWallLayers(1);
+		ConfigureLegacyWallLayer(*Building.WallLayers[0], Building.BuildingHeightCm);
+		return;
+	}
+
+	TArray<UWallGenerationPreset*> Presets{};
+	TArray<double> Heights{};
+	double TotalHeight{};
+	for (const FBuildingWallLayerPreset& Entry : WallLayers)
+	{
+		UWallGenerationPreset* LayerPreset{Entry.InlinePreset ? Entry.InlinePreset.Get() : Entry.Preset.Get()};
+		if (!IsValid(LayerPreset) || !IsValid(LayerPreset->Settings.WallMesh))
+		{
+			Building.ResizeWallLayers(0);
+			return;
+		}
+		const FWallGenerationSettings& Settings{LayerPreset->Settings};
+		const double FloorHeight{Settings.WallHeightCm == 0.0
+			? Settings.WallMesh->GetBoundingBox().GetSize().Z : Settings.WallHeightCm};
+		const double Height{FloorHeight * Settings.NumFloors};
+		if (Settings.NumFloors < 1 || !FMath::IsFinite(Height) || Height <= 0.0)
+		{
+			Building.ResizeWallLayers(0);
+			return;
+		}
+		Presets.Add(LayerPreset);
+		Heights.Add(Height);
+		TotalHeight += Height;
+	}
+	if (!FMath::IsFinite(TotalHeight))
+	{
+		Building.ResizeWallLayers(0);
+		return;
+	}
+
+	Building.ResizeWallLayers(Presets.Num());
+	for (int32 Index = 0; Index < Presets.Num(); ++Index)
+	{
+		UWallComponent& Layer{*Building.WallLayers[Index]};
+		Layer.SetImportedPreset(*Presets[Index], IsValid(WallLayers[Index].InlinePreset),
+			Building.BuildingHeightCm * (Heights[Index] / TotalHeight));
+	}
+}
+
+void UBuildingPipelinePreset::ConfigureLegacyWallLayer(UWallComponent& Layer, double BuildingHeightCm) const
+{
+	Layer.Preset = WallPreset;
+	Layer.ImportedTotalHeightCm = BuildingHeightCm;
+	if (IsValid(WallPreset)) return;
 	Layer.WallMesh = WallMesh;
 	Layer.PostMesh = PostMesh;
 	Layer.CornerMesh = CornerMesh;

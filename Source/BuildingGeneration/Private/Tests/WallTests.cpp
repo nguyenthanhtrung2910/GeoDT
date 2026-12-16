@@ -19,7 +19,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWallCornerAssetTest, "GeoSim.Buildings.Wall.Co
 bool FWallCornerAssetTest::RunTest(const FString& Parameters)
 {
 	using namespace UE::Geometry;
-	UStaticMesh* Asset{LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ukjsdbjdw_tier_2/StaticMeshes/ukjsdbjdw_LOD0_TIER2_003.ukjsdbjdw_LOD0_TIER2_003"))};
+	UStaticMesh* Asset{LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Walls/StaticMeshes/ukjsdbjdw_LOD0_TIER2_003.ukjsdbjdw_LOD0_TIER2_003"))};
 	if (!TestNotNull(TEXT("Corner source asset"), Asset)) return false;
 	const FMeshDescription* Description{Asset->GetMeshDescription(0)};
 	if (!TestNotNull(TEXT("Corner source geometry"), Description)) return false;
@@ -96,7 +96,8 @@ bool FWallCornerAssetTest::RunTest(const FString& Parameters)
 	TArray<UDynamicMeshComponent*> Components{};
 	Wall->GetComponents(Components);
 	TestEqual(TEXT("Regeneration replaces generated corner components"), Components.Num(), 1);
-	Wall->ReverseSplineDirection();
+	Wall->WallComponent->bReverseSplineDirection = !Wall->WallComponent->bReverseSplineDirection;
+	Wall->GenerateWall();
 	TestEqual(TEXT("Reverse regenerates a deformed corner"), Wall->WallComponent->DeformedCornerComponents.Num(), 1);
 	Wall->WallComponent->bDeformCornerMesh = false;
 	Wall->GenerateWall();
@@ -117,6 +118,65 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWallTest, "GeoSim.Buildings.Wall.RigidPanels",
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWallFloorsTest, "GeoSim.Buildings.Wall.StackedFloors",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWallVariantsTest, "GeoSim.Buildings.Wall.RandomVariants",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FWallVariantsTest::RunTest(const FString& Parameters)
+{
+	UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
+	UStaticMesh* Cube{LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))};
+	if (!TestNotNull(TEXT("Variant fixture mesh"), Cube)) return false;
+	UStaticMesh* Variant{DuplicateObject<UStaticMesh>(Cube, GetTransientPackage())};
+	Variant->SetExtendedBounds(FBoxSphereBounds{FBox{FVector{100, 50, 20}, FVector{300, 70, 220}}});
+	AWall* Wall{World->SpawnActor<AWall>()};
+	Wall->Spline->ClearSplinePoints(false);
+	Wall->Spline->AddSplinePoint(FVector::ZeroVector, ESplineCoordinateSpace::Local, false);
+	Wall->Spline->AddSplinePoint(FVector{1000, 0, 0}, ESplineCoordinateSpace::Local, false);
+	Wall->Spline->SetSplinePointType(0, ESplinePointType::Linear, false);
+	Wall->Spline->SetSplinePointType(1, ESplinePointType::Linear, false);
+	Wall->Spline->SetClosedLoop(false);
+	UWallGenerationPreset* Preset{NewObject<UWallGenerationPreset>(Wall)};
+	Preset->Settings.WallMeshes = {Cube, Variant};
+	Preset->Settings.WallMeshRandomSeed = 42;
+	Preset->Settings.WallHeightCm = 300.0;
+	Preset->Settings.NumFloors = 2;
+	Wall->WallComponent->Preset = Preset;
+	Wall->GenerateWall();
+	UWallComponent* Component{Wall->WallComponent};
+	if (!TestTrue(*Component->Status, Component->bGenerationSucceeded)
+		|| !TestEqual(TEXT("One additional mesh group"), Component->WallVariantInstances.Num(), 1)) return false;
+	const int32 OriginalCount{Component->WallInstances->GetInstanceCount()};
+	TestTrue(TEXT("Main mesh and variant are both selected"), OriginalCount > 0 && OriginalCount < 20);
+	TestEqual(TEXT("Variants preserve total panel count across floors"),
+		OriginalCount + Component->WallVariantInstances[0]->GetInstanceCount(), 20);
+	TArray<FTransform> Before{};
+	for (int32 Index = 0; Index < Component->WallVariantInstances[0]->GetInstanceCount(); ++Index)
+	{
+		FTransform Placement{};
+		Component->WallVariantInstances[0]->GetInstanceTransform(Index, Placement);
+		Before.Add(Placement);
+		const FBox Bounds{Variant->GetBoundingBox().TransformBy(Placement)};
+		TestTrue(TEXT("Variant retains main panel length"), FMath::IsNearlyEqual(Bounds.GetSize().X, 100.0));
+		TestTrue(TEXT("Variant retains configured floor height"), FMath::IsNearlyEqual(Bounds.GetSize().Z, 300.0));
+		TestTrue(TEXT("Variant origin is corrected to the spline"), FMath::IsNearlyZero(Bounds.GetCenter().Y));
+		TestTrue(TEXT("Variant sits on one of the floor bases"), FMath::IsNearlyZero(Bounds.Min.Z) || FMath::IsNearlyEqual(Bounds.Min.Z, 300.0));
+	}
+	Wall->GenerateWall();
+	TestEqual(TEXT("Seed repeats primary selection"), Component->WallInstances->GetInstanceCount(), OriginalCount);
+	if (!TestEqual(TEXT("Seed repeats variant selection"), Component->WallVariantInstances[0]->GetInstanceCount(), Before.Num())) return false;
+	for (int32 Index = 0; Index < Before.Num(); ++Index)
+	{
+		FTransform After{};
+		Component->WallVariantInstances[0]->GetInstanceTransform(Index, After);
+		TestTrue(TEXT("Seed repeats exact placements"), Before[Index].Equals(After));
+	}
+	Preset->Settings.WallMeshes.SetNum(1);
+	Wall->GenerateWall();
+	TestTrue(TEXT("Clearing variants removes generated groups"), Component->WallVariantInstances.IsEmpty());
+	TestEqual(TEXT("Without variants all panels use main mesh"), Component->WallInstances->GetInstanceCount(), 20);
+	return true;
+}
 
 bool FWallFloorsTest::RunTest(const FString& Parameters)
 {
@@ -217,7 +277,7 @@ bool FWallFloorsTest::RunTest(const FString& Parameters)
 	Wall->GenerateWall();
 	TArray<UDynamicMeshComponent*> Components{};
 	Wall->GetComponents(Components);
-	TestEqual(TEXT("No stale deformed floors after reducing count"), Components.Num(), BaseCorners);
+	TestEqual(TEXT("No stale deformed floors after reducing count"), Components.Num(), BaseCorners + 2);
 	TestEqual(TEXT("Floor stacking preserves source spline point count"), Wall->Spline->GetNumberOfSplinePoints(), 8);
 	TestTrue(TEXT("Floor stacking preserves source spline height"), FMath::IsNearlyZero(Wall->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::Local).Z));
 	Wall->WallComponent->NumFloors = 0;
@@ -297,7 +357,8 @@ bool FWallCornerGroupingTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Closed grouped loop has four wall runs"), Wall->WallComponent->RunCount, 4);
 	for (int32 Index = 0; Index < RoundedLoop.Num(); ++Index)
 		TestTrue(TEXT("Closed grouping preserves source positions"), Wall->Spline->GetLocationAtSplinePoint(Index, ESplineCoordinateSpace::Local).Equals(RoundedLoop[Index]));
-	Wall->ReverseSplineDirection();
+	Wall->WallComponent->bReverseSplineDirection = !Wall->WallComponent->bReverseSplineDirection;
+	Wall->GenerateWall();
 	TestEqual(TEXT("Reverse groups the same closed corner regions"), Wall->WallComponent->CornerInstances->GetInstanceCount(), 4);
 	TArray<FVector> DenseArc{FVector{-1000, 0, 0}};
 	for (int32 Index = 0; Index <= 18; ++Index)
@@ -470,7 +531,8 @@ bool FWallTest::RunTest(const FString& Parameters)
 	SizedWall->WallComponent->WallInstances->GetInstanceTransform(0, OriginalPanel);
 	const FVector OriginalStart{SizedWall->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::Local)};
 	const FVector OriginalNext{SizedWall->Spline->GetLocationAtSplinePoint(1, ESplineCoordinateSpace::Local)};
-	SizedWall->ReverseSplineDirection();
+	SizedWall->WallComponent->bReverseSplineDirection = !SizedWall->WallComponent->bReverseSplineDirection;
+	SizedWall->GenerateWall();
 	TestTrue(TEXT("Reverse keeps closed loop"), SizedWall->Spline->IsClosedLoop());
 	TestTrue(TEXT("Reverse keeps closed loop start"), SizedWall->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::Local).Equals(OriginalStart));
 	TestTrue(TEXT("Reverse preserves perimeter"), FMath::IsNearlyEqual(SizedWall->Spline->GetSplineLength(), 4000.0f));
@@ -478,13 +540,15 @@ bool FWallTest::RunTest(const FString& Parameters)
 	// The last reversed run follows the original first run in the opposite direction.
 	SizedWall->WallComponent->WallInstances->GetInstanceTransform(6, ReversedPanel);
 	TestTrue(TEXT("Reverse flips mesh facing"), ReversedPanel.GetRotation().GetRightVector().Equals(-OriginalPanel.GetRotation().GetRightVector()));
-	SizedWall->ReverseSplineDirection();
-	TestTrue(TEXT("Reversing twice restores order"), SizedWall->Spline->GetLocationAtSplinePoint(1, ESplineCoordinateSpace::Local).Equals(OriginalNext));
+	SizedWall->WallComponent->bReverseSplineDirection = !SizedWall->WallComponent->bReverseSplineDirection;
+	SizedWall->GenerateWall();
+	TestTrue(TEXT("Reversing preserves spline point order"), SizedWall->Spline->GetLocationAtSplinePoint(1, ESplineCoordinateSpace::Local).Equals(OriginalNext));
 	SizedWall->Spline->SetClosedLoop(false);
 	const FVector OpenEnd{SizedWall->Spline->GetLocationAtSplinePoint(7, ESplineCoordinateSpace::Local)};
-	SizedWall->ReverseSplineDirection();
+	SizedWall->WallComponent->bReverseSplineDirection = !SizedWall->WallComponent->bReverseSplineDirection;
+	SizedWall->GenerateWall();
 	TestFalse(TEXT("Reverse keeps spline open"), SizedWall->Spline->IsClosedLoop());
-	TestTrue(TEXT("Open reverse swaps endpoints"), SizedWall->Spline->GetLocationAtSplinePoint(0, ESplineCoordinateSpace::Local).Equals(OpenEnd));
+	TestTrue(TEXT("Open reverse keeps the spline endpoint"), SizedWall->Spline->GetLocationAtSplinePoint(7, ESplineCoordinateSpace::Local).Equals(OpenEnd));
 	SizedWall->WallComponent->CornerMesh = SizedWall->WallComponent->PostMesh;
 	SizedWall->WallComponent->bDeformCornerMesh = false;
 	SizedWall->GenerateWall();
@@ -498,14 +562,18 @@ bool FWallTest::RunTest(const FString& Parameters)
 	{
 		FTransform Corner{};
 		SizedWall->WallComponent->CornerInstances->GetInstanceTransform(Index, Corner);
-		TestTrue(TEXT("Corners remain unscaled despite target wall height"), Corner.GetScale3D().Equals(FVector::OneVector));
+		TestTrue(TEXT("Rigid corner matches the target wall height"),
+			FMath::IsNearlyEqual(Corner.GetScale3D().Z * CornerBounds.GetSize().Z, SizedWall->WallComponent->WallHeightCm));
+		TestTrue(TEXT("Height does not change rigid corner width or depth"),
+			FMath::IsNearlyEqual(Corner.GetScale3D().X, 1.0) && FMath::IsNearlyEqual(Corner.GetScale3D().Y, 1.0));
 		TestTrue(TEXT("Corners remain upright"), Corner.GetRotation().GetUpVector().Equals(FVector::UpVector));
 		const FVector Anchor{Corner.TransformPosition(CornerAnchor)};
 		TestTrue(TEXT("Corner bottom-center lies at a square corner"), FMath::IsNearlyZero(Anchor.Z)
 			&& (FMath::IsNearlyZero(Anchor.X) || FMath::IsNearlyEqual(Anchor.X, 1000.0))
 			&& (FMath::IsNearlyZero(Anchor.Y) || FMath::IsNearlyEqual(Anchor.Y, 1000.0)));
 	}
-	SizedWall->ReverseSplineDirection();
+	SizedWall->WallComponent->bReverseSplineDirection = !SizedWall->WallComponent->bReverseSplineDirection;
+	SizedWall->GenerateWall();
 	TestEqual(TEXT("Reverse regenerates four corners"), SizedWall->WallComponent->CornerInstances->GetInstanceCount(), 4);
 	SizedWall->WallComponent->CornerMesh = nullptr;
 	SizedWall->GenerateWall();
@@ -555,7 +623,8 @@ bool FWallTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("Post occupies its own gap"), FMath::IsNearlyEqual(FVector::DotProduct(Post.GetLocation() - Start, Direction), ExpectedPosts[Index], 0.001));
 		}
 	}
-	ReservedWall->ReverseSplineDirection();
+	ReservedWall->WallComponent->bReverseSplineDirection = !ReservedWall->WallComponent->bReverseSplineDirection;
+	ReservedWall->GenerateWall();
 	TestEqual(TEXT("Reverse preserves reserved layout counts"), ReservedWall->WallComponent->PostInstances->GetInstanceCount(), 12);
 	return true;
 }

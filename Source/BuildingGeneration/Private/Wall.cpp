@@ -45,13 +45,6 @@ void AWall::GenerateWall()
 	if (WallComponent->bGenerationSucceeded) RemoveLegacyGeometry();
 }
 
-void AWall::ReverseSplineDirection()
-{
-	WallComponent->Spline = Spline;
-	WallComponent->ReverseSplineDirection();
-	if (WallComponent->bGenerationSucceeded) RemoveLegacyGeometry();
-}
-
 void AWall::PostLoad()
 {
 	Super::PostLoad();

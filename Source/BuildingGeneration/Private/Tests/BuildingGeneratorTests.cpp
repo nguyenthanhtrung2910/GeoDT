@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "BuildingPipelinePreset.h"
+#include "BuildingGenerationPreset.h"
 #include "Building.h"
 #include "WallComponent.h"
 #include "Components/DynamicMeshComponent.h"
@@ -104,18 +105,44 @@ bool FBuildingGeneratorTest::RunTest(const FString& Parameters)
 	Buildings->Preset->OSMFile.FilePath = Path;
 	UStaticMesh* Cube{LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))};
 	if (!TestNotNull(TEXT("Modular panel mesh"), Cube)) return false;
-	Buildings->Preset->WallMesh = Cube;
-	Buildings->Preset->NumFloors = 4;
+	UWallGenerationPreset* GroundPreset{NewObject<UWallGenerationPreset>()};
+	GroundPreset->Settings.WallMeshes = {Cube};
+	GroundPreset->Settings.NumFloors = 4;
+	Buildings->GenerationPreset = NewObject<UBuildingGenerationPreset>();
+	Buildings->GenerationPreset->WallLayers = {FBuildingWallLayerPreset{.Preset = GroundPreset}};
 	Buildings->GenerateBuildingSplines();
 	if (!TestEqual(TEXT("One modular building imported"), Buildings->GeneratedBuildings.Num(), 1)) return false;
 	ABuilding* ModularBuilding{Buildings->GeneratedBuildings[0]};
 	UWallComponent* Layer{ModularBuilding->WallLayers[0]};
 	TestTrue(TEXT("Imported building uses the preset mesh and generates panels"),
-		Layer->WallMesh == Cube && Layer->bGenerationSucceeded && Layer->WallInstances->GetInstanceCount() > 0);
-	TestEqual(TEXT("Imported height is split across preset floors"), Layer->WallHeightCm, 312.5);
-	TestEqual(TEXT("Layer retains the OSM total height"), Layer->GetStackHeightCm(), 1250.0);
+		Layer->Preset == GroundPreset && Layer->bGenerationSucceeded && Layer->WallInstances->GetInstanceCount() > 0);
+	TestEqual(TEXT("Layer retains its configured floor height"), Layer->ResolveSettings().WallHeightCm, 0.0);
+	TestEqual(TEXT("Layer uses mesh height for each floor"), Layer->GetStackHeightCm(), 400.0);
+	TestEqual(TEXT("Building height is its layer height"), ModularBuilding->BuildingHeightCm, 400.0);
 	TestFalse(TEXT("Solid mesh does not cover modular walls"), ModularBuilding->BuildingMesh->IsVisible());
-	Buildings->Preset->WallLengthCm = 1000000.0;
+	UWallGenerationPreset* UpperPreset{NewObject<UWallGenerationPreset>(Buildings->GenerationPreset)};
+	UpperPreset->Settings.WallMeshes = {Cube};
+	UpperPreset->Settings.WallHeightCm = 200.0;
+	Buildings->GenerationPreset->WallLayers.Add(FBuildingWallLayerPreset{.InlinePreset = UpperPreset});
+	TestEqual(TEXT("Separate generation settings keep OSM preset unchanged"), Buildings->Preset->WallLayers.Num(), 0);
+	Buildings->GenerateBuildingSplines();
+	if (!TestEqual(TEXT("One stacked building imported"), Buildings->GeneratedBuildings.Num(), 1)) return false;
+	ABuilding* StackedBuilding{Buildings->GeneratedBuildings[0]};
+	TestTrue(TEXT("Generated building retains the generation preset"),
+		StackedBuilding->BuildingGenerationPreset == Buildings->GenerationPreset);
+	if (!TestEqual(TEXT("Both preset entries generate layers"), StackedBuilding->WallLayers.Num(), 2)) return false;
+	const UWallComponent* Ground{StackedBuilding->WallLayers[0]};
+	const UWallComponent* Upper{StackedBuilding->WallLayers[1]};
+	TestTrue(TEXT("Both preset layers generated"), Ground->bGenerationSucceeded && Upper->bGenerationSucceeded);
+	TestTrue(TEXT("Upper layer starts after the configured ground stack"),
+		FMath::IsNearlyEqual(Upper->BaseHeightOffsetCm, 400.0));
+	TestTrue(TEXT("Building height is the sum of configured stacks"),
+		FMath::IsNearlyEqual(StackedBuilding->BuildingHeightCm, 600.0)
+		&& FMath::IsNearlyEqual(Upper->BaseHeightOffsetCm + Upper->GetStackHeightCm(), 600.0));
+	UpperPreset->Settings.WallMeshes.Reset();
+	TestTrue(TEXT("Generated inline preset is an independent copy"), Upper->ResolveSettings().WallMeshes[0] == Cube);
+	Buildings->GenerationPreset->WallLayers.SetNum(1);
+	GroundPreset->Settings.WallLengthCm = 1000000.0;
 	Buildings->GenerateBuildingSplines();
 	if (!TestEqual(TEXT("One fallback building imported"), Buildings->GeneratedBuildings.Num(), 1)) return false;
 	TestTrue(TEXT("A layout without fitting panels uses the solid fallback"), Buildings->GeneratedBuildings[0]->BuildingMesh->IsVisible());

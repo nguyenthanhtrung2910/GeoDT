@@ -3,6 +3,7 @@
 #include "Pipeline/BuildingPipeline.h"
 #include "Building.h"
 #include "BuildingPipelinePreset.h"
+#include "BuildingGenerationPreset.h"
 #include "WallComponent.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Landscape.h"
@@ -130,7 +131,7 @@ void ABuildingGenerator::GenerateBuildingSplines()
 	};
 	Modify();
 	TArray<TObjectPtr<ABuilding>> NewBuildings{};
-	const bool bUseModularWalls{IsValid(Preset->WallMesh)};
+	const bool bUseModularWalls{IsValid(GenerationPreset) && GenerationPreset->HasModularWalls()};
 	int32 ModularBuildings{};
 	for (int32 Index = 0; Index < Prepared.Num(); ++Index)
 	{
@@ -152,8 +153,7 @@ void ABuildingGenerator::GenerateBuildingSplines()
 		Building->SetActorLabel(FString::Printf(TEXT("Building_%lld_Part_%d"), Footprint.FeatureId, Index));
 		Building->AttachToActor(this, FAttachmentTransformRules::KeepWorldTransform);
 		Building->BuildingHeightCm = Preset->ResolveBuildingHeightCm(Footprint.Attributes);
-		if (bUseModularWalls && !Building->WallLayers.IsEmpty())
-			Preset->ConfigureWallLayer(*Building->WallLayers[0], Building->BuildingHeightCm);
+		Building->BuildingGenerationPreset = GenerationPreset;
 		Building->SetFootprint(Footprint, bUseModularWalls);
 		if (bUseModularWalls && !Building->BuildingMesh->IsVisible()) ++ModularBuildings;
 		NewBuildings.Add(Building);

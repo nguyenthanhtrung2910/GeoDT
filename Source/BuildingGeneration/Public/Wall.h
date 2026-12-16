@@ -22,8 +22,6 @@ public:
 	TObjectPtr<UWallComponent> WallComponent;
 	UFUNCTION(BlueprintCallable, CallInEditor, Category="Wall")
 	void GenerateWall();
-	UFUNCTION(CallInEditor, Category="Wall")
-	void ReverseSplineDirection();
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void PostLoad() override;
 
