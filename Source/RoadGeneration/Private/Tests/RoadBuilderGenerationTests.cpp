@@ -221,6 +221,67 @@ bool FRoadBuilderMergeTest::RunTest(const FString& Parameters)
     TestTrue(TEXT("Source paths unchanged"), A.NodeIds == TArray<int64>{1, 2} && B.NodeIds == TArray<int64>{2, 3});
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadBuilderNearbyNodesTest, "GeoSim.Roads.RoadBuilder.MergeNearbySharedNodes",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRoadBuilderNearbyNodesTest::RunTest(const FString& Parameters)
+{
+    const TArray<FRoadSplinePath> Paths{
+        {.FeatureId = 100, .Points = {FVector{-20000, 0, 100}, FVector{0, 0, 100}, FVector{100, 0, 100}, FVector{200, 0, 100}, FVector{20000, 0, 100}}, .NodeIds = {1, 10, 11, 20, 2}},
+        {.FeatureId = 101, .Points = {FVector{0, 0, 100}, FVector{0, 20000, 100}}, .NodeIds = {10, 3}},
+        {.FeatureId = 102, .Points = {FVector{200, 0, 100}, FVector{200, -20000, 100}}, .NodeIds = {20, 4}}
+    };
+    TestEqual(TEXT("Zero disables merging"), MergeNearbyRoadBuilderNodes(Paths, 0)[0].Points.Num(), 5);
+    TestEqual(TEXT("Outside threshold unchanged"), MergeNearbyRoadBuilderNodes(Paths, 199)[0].Points.Num(), 5);
+    const auto Merged{MergeNearbyRoadBuilderNodes(Paths, 201)};
+    TestTrue(TEXT("Internal connector contracted"), Merged[0].NodeIds == TArray<int64>{1, 10, 2});
+    TestTrue(TEXT("Both branches use canonical node"), Merged[1].NodeIds[0] == 10 && Merged[2].NodeIds[0] == 10);
+    TestTrue(TEXT("Junction is average position"), Merged[0].Points[1].Equals(FVector{100, 0, 100}));
+    TestTrue(TEXT("Source geometry is untouched"), Paths[0].NodeIds == TArray<int64>{1, 10, 11, 20, 2});
+    TestEqual(TEXT("Four surviving junction arms"), SplitRoadBuilderPaths(MergeRoadBuilderPaths(Merged)).Num(), 4);
+    TArray<FRoadSplinePath> WithConnector{Paths};
+    WithConnector[0].Points = {FVector{-20000, 0, 100}, FVector{0, 0, 100}};
+    WithConnector[0].NodeIds = {1, 10};
+    WithConnector.Add(FRoadSplinePath{.FeatureId = 103, .Points = {FVector{0, 0, 100}, FVector{200, 0, 100}}, .NodeIds = {10, 20}});
+    WithConnector.Add(FRoadSplinePath{.FeatureId = 104, .Points = {FVector{200, 0, 100}, FVector{20000, 0, 100}}, .NodeIds = {20, 2}});
+    TestEqual(TEXT("Collapsed standalone connector removed"), MergeNearbyRoadBuilderNodes(WithConnector, 201).Num(), 4);
+    const FRoadSplinePath Unshared{.Points = {FVector{20, 0, 100}, FVector{50, 0, 100}}, .NodeIds = {50, 0}};
+    WithConnector.Add(Unshared);
+    const auto Protected{MergeNearbyRoadBuilderNodes(WithConnector, 201)};
+    TestTrue(TEXT("Unshared and artificial nodes protected"), Protected.Last().NodeIds == Unshared.NodeIds
+        && Protected.Last().Points == Unshared.Points);
+
+    UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
+    ARoadGenerator* Generator{World->SpawnActor<ARoadGenerator>()};
+    Generator->Preset = NewObject<URoadPipelinePreset>();
+    Generator->Preset->SharedNodeMergeDistanceCm = 201;
+    Generator->Preset->RoadStyle = LoadObject<URoadStyle>(nullptr, TEXT("/RoadBuilder/RoadStyles/Street-Main-4-Lanes.Street-Main-4-Lanes"));
+    for (const FRoadSplinePath& Path : Paths)
+    {
+        URoadSplineComponent* Spline{NewObject<URoadSplineComponent>(Generator)};
+        Spline->SetupAttachment(Generator->GetRootComponent());
+        Generator->AddInstanceComponent(Spline);
+        Spline->RegisterComponent();
+        Spline->ClearSplinePoints(false);
+        Spline->OSMWayId = Path.FeatureId;
+        Spline->OSMNodeIds = Path.NodeIds;
+        for (const FVector& Point : Path.Points) Spline->AddSplinePoint(Point, ESplineCoordinateSpace::World, false);
+        Spline->UpdateSpline();
+        Generator->GeneratedSplines.Add(Spline);
+    }
+    Generator->GenerateRoadsFromSplines();
+    if (!TestNotNull(TEXT("Merged network generated"), Generator->GeneratedRoadScene.Get())) return false;
+    TestEqual(TEXT("Single merged junction generated"), Generator->GeneratedRoadScene->Junctions.Num(), 1);
+    TestEqual(TEXT("Four roads generated"), Generator->GeneratedRoadScene->Roads.Num(), 4);
+    for (AJunctionActor* Junction : Generator->GeneratedRoadScene->Junctions)
+    {
+        TestEqual(TEXT("Four junction gates"), Junction->Gates.Num(), 4);
+        const auto* Mesh{Cast<UStaticMeshComponent>(Junction->GetRootComponent())};
+        TestTrue(TEXT("Merged junction mesh generated"), Mesh && Mesh->GetStaticMesh() && Mesh->GetStaticMesh()->GetNumVertices(0) > 0);
+    }
+    return true;
+}
 #endif
 
 #include "RoadMesh.h"

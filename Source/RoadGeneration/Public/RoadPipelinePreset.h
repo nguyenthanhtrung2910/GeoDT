@@ -17,6 +17,8 @@ public:
     bool bGenerateJunctions = true;
     UPROPERTY(EditAnywhere, Category="RoadBuilder|Junctions", meta=(Units="cm", ClampMin="1", EditCondition="bGenerateJunctions", ToolTip="Requested radius for junction corner and connector curves. RoadBuilder limits corners to the available road length."))
     double JunctionRadiusCm = 1000.0;
+    UPROPERTY(EditAnywhere, Category="RoadBuilder|Junctions", meta=(Units="cm", ClampMin="0", ToolTip="Merge shared junction nodes within this world-space distance. Nearby nodes form connected groups at their average position; short internal connections are removed. Zero disables merging."))
+    double SharedNodeMergeDistanceCm = 0.0;
     UPROPERTY(EditAnywhere, Category="RoadBuilder|Shape", meta=(ClampMin="0.01", ToolTip="Multiplies lane widths from the assigned style without changing the style asset."))
     double RoadWidthScale = 1.0;
     UPROPERTY(EditAnywhere, Category="RoadBuilder|Shape", meta=(ToolTip="Round interior bends with RoadBuilder curves. Shared junction nodes and section endpoints remain fixed."))

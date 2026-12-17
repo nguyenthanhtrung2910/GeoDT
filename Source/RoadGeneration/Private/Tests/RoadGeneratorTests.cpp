@@ -19,6 +19,43 @@
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "Tests/AutomationEditorCommon.h"
+#include "ScopedTransaction.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadMeshUndoTest, "GeoSim.Roads.Actor.MeshUndo",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRoadMeshUndoTest::RunTest(const FString& Parameters)
+{
+    UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
+    AActor* Road{World->SpawnActor<AActor>()};
+    URoadMeshComponent* Component{NewObject<URoadMeshComponent>(Road, NAME_None, RF_Transactional)};
+    Road->SetRootComponent(Component);
+    Road->AddInstanceComponent(Component);
+    Component->RegisterComponent();
+    UStaticMesh* Mesh{LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"))};
+    if (!TestNotNull(TEXT("Road mesh component"), Component) || !TestNotNull(TEXT("Fixture mesh"), Mesh)) return false;
+    Component->SetStaticMesh(Mesh);
+    Road->SetFlags(RF_Transactional);
+    Component->SetFlags(RF_Transactional);
+    {
+        const FScopedTransaction Transaction{NSLOCTEXT("RoadGenerationTests", "MeshUndo", "Delete road mesh fixture")};
+        Road->Modify();
+        Component->Modify();
+        World->EditorDestroyActor(Road, true);
+    }
+    TestTrue(TEXT("Road deletion took effect"), Road->IsActorBeingDestroyed());
+    for (int32 Cycle = 0; Cycle < 2; ++Cycle)
+    {
+        GEditor->UndoTransaction();
+        TestFalse(TEXT("Undo restores road actor"), Road->IsActorBeingDestroyed());
+        TestTrue(TEXT("Undo retains the exact mesh and drawable geometry"), Component->GetStaticMesh() == Mesh
+            && Component->GetStaticMesh()->GetNumVertices(0) > 0);
+        TestTrue(TEXT("Undo restores registered mesh component"), Component->IsRegistered());
+        GEditor->RedoTransaction();
+        TestTrue(TEXT("Redo deletes road again"), Road->IsActorBeingDestroyed());
+    }
+    return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadGeneratorTest, "GeoSim.Roads.Actor.Generate",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -78,6 +78,36 @@ bool FRoadJunctionSearchTest::RunTest(const FString& Parameters)
     return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadDegenerateArcTest, "GeoSim.Roads.RoadBuilder.DegenerateConnector",
+    EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FRoadDegenerateArcTest::RunTest(const FString& Parameters)
+{
+    UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
+    ARoadActor* Road{World->SpawnActor<ARoadActor>()};
+    // OSM contributors (ODbL): rounded failing connector from roads.osm / L_MIPT.
+    const FVector2D Source{33501.797, 30628.410};
+    const FVector2D Destination{33501.804, 30628.407};
+    const FVector2D Direction{FVector2D{0.960, -0.281}.GetSafeNormal()};
+    Road->AddArcs(Source, Direction, Destination, Direction, 500.00189173150483, 100, 100.001);
+    if (!TestEqual(TEXT("Tiny connector becomes one straight segment"), Road->RoadSegments.Num(), 1)) return false;
+    FRoadSegment& Tiny{Road->RoadSegments[0]};
+    TestTrue(TEXT("Tiny connector retains endpoints"), Tiny.StartPos.Equals(Source, 1.e-8)
+        && Tiny.GetPos(Tiny.Length).Equals(Destination, 1.e-8));
+    TestTrue(TEXT("Tiny connector has finite heading and height"), FMath::IsFinite(Tiny.StartRadian)
+        && FMath::IsNearlyEqual(Road->GetHeight(Road->Length()), 100.001, 1.e-8));
+    Road->ClearSegments();
+    // These nearly unit tangent vectors make both midpoint controls exactly (50, .0005).
+    Road->AddArcs(FVector2D::ZeroVector, FVector2D{1, 1.e-5}, FVector2D{100, 0}, FVector2D{1, -1.e-5}, 500, 10, 20);
+    if (!TestEqual(TEXT("Coincident midpoint controls avoid division by zero"), Road->RoadSegments.Num(), 1)) return false;
+    TestTrue(TEXT("Fallback reaches destination with finite heading"), Road->RoadSegments[0].GetPos(Road->Length()).Equals(FVector2D{100, 0}, 1.e-8)
+        && FMath::IsFinite(Road->RoadSegments[0].StartRadian));
+    const int32 Count{Road->RoadSegments.Num()};
+    Road->AddArcs(Destination, Direction, Destination, Direction, 500, 20, 20);
+    TestEqual(TEXT("Coincident endpoints add no zero-length segment"), Road->RoadSegments.Num(), Count);
+    return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FOSMShortJunctionSearchTest, "GeoSim.Roads.RoadBuilder.OSMShortJunctions",
     EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 

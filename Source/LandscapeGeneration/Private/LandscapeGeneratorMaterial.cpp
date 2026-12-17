@@ -23,10 +23,10 @@ TOptional<FPipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 			.Code = TEXT("InvalidImageryImport"),
 			.Message = TEXT("Applying imagery requires a generated Landscape and a saved image.")
 		};
-	auto* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/GeoSim/M_LandscapeImagery.M_LandscapeImagery"));
+	auto* Parent = LoadObject<UMaterialInterface>(nullptr, TEXT("/GeoSim/Materials/M_LandscapeImagery.M_LandscapeImagery"));
 	if (!Parent)
 		return FPipelineError{
-			.Code = TEXT("MissingImageryMaterial"), .Message = TEXT("Cannot load /GeoSim/M_LandscapeImagery.")
+			.Code = TEXT("MissingImageryMaterial"), .Message = TEXT("Cannot load /GeoSim/Materials/M_LandscapeImagery.")
 		};
 	const FMaterialParameterInfo TextureParameter{TEXT("Imagery")};
 	const FMaterialParameterInfo HeightParameter{TEXT("Heightmap Resolution")};
@@ -41,7 +41,7 @@ TOptional<FPipelineError> ALandscapeGenerator::ApplyImageryMaterial(
 			.Code = TEXT("MissingImageryParameters"),
 			.Message = TEXT("Material needs Imagery, Heightmap Resolution and Landscape Resolution parameters.")
 		};
-	// Only R/B are changed; preserve the parent's other channels.
+	// Only R/G are changed; preserve the parent's other channels.
 	HeightValue.R = HeightmapSize.X;
 	HeightValue.G = HeightmapSize.Y;
 	LandscapeValue.R = LandscapeSize.X;

@@ -104,7 +104,7 @@ bool FWaitForImageryDownload::Update()
     {
         if (!MaterialPath.IsEmpty()) Test->TestFalse(TEXT("Generated material asset deleted"), Assets->DoesAssetExist(MaterialPath));
         if (!TexturePath.IsEmpty()) Test->TestFalse(TEXT("Generated texture asset deleted"), Assets->DoesAssetExist(TexturePath));
-        Test->TestTrue(TEXT("Parent material preserved"), Assets->DoesAssetExist(TEXT("/GeoSim/M_LandscapeImagery")));
+        Test->TestTrue(TEXT("Parent material preserved"), Assets->DoesAssetExist(TEXT("/GeoSim/Materials/M_LandscapeImagery")));
     }
     Actor->DeleteGeneratedLandscape();
     Test->TestEqual(TEXT("Repeated deletion is harmless"), Actor->Status, FString{TEXT("Deleted generated Landscape and assets")});

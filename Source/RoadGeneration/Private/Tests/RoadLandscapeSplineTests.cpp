@@ -150,6 +150,47 @@ bool FRoadLandscapeSplineTest::RunTest(const FString& Parameters)
         && Generator->GeneratedLandscapeSplineSegments.IsEmpty() && Component->GetSegments().IsEmpty());
     TestTrue(TEXT("Manual point remains after dedicated deletion"), Component->GetControlPoints().Num() == 1
         && Component->GetControlPoints().Contains(Manual));
+
+    ARoadScene* JunctionScene{World->SpawnActor<ARoadScene>(ARoadScene::StaticClass(), FTransform::Identity, Spawn)};
+    Generator->GeneratedRoadScene = JunctionScene;
+    Preset->bSmoothRoadCurves = false;
+    URoadStyle* JunctionStyle{ResolveRoadBuilderStyle(*Style)};
+    TArray<ARoadActor*> Arms{};
+    for (const FVector& End : {FVector{-10000, 0, 5100}, FVector{10000, 0, 5100}, FVector{0, 10000, 5100}})
+    {
+        ARoadActor* Arm{JunctionScene->AddRoad(JunctionStyle, 0.0)};
+        InitializeRoadBuilderGeometry(*Arm, FRoadSplinePath{.Points = {FVector{0, 0, 5100}, End}}, *Preset);
+        Arms.Add(Arm);
+    }
+    AJunctionActor* Junction{JunctionScene->AddJunction(Arms[0], 0, Arms[1], 0)};
+    Junction->AddRoad(Arms[2], 0);
+    JunctionScene->Rebuild(false);
+    const auto Curves{GetLandscapeSplineRoadCurves(*JunctionScene)};
+    TestEqual(TEXT("Three visible arms plus three junction corners"), Curves.Num(), 6);
+    int32 MainCount = 0;
+    for (const FRoadLandscapeSplineCurve& Curve : Curves)
+    {
+        if (Arms.Contains(Curve.Road))
+        {
+            ++MainCount;
+            TestTrue(TEXT("Trimmed main road excludes junction interior"), Curve.StartDistance > 0);
+        }
+        else
+        {
+            bool bCorner = false;
+            for (const FJunctionGate& Gate : Junction->Gates)
+                bCorner |= Gate.Links[AJunctionActor::CornerIndex].Road == Curve.Road;
+            TestTrue(TEXT("Only corner links create Landscape curves"), bCorner);
+        }
+    }
+    TestEqual(TEXT("All main road arms retained"), MainCount, 3);
+    Generator->LandscapeSplinePointSpacingCm = 100000;
+    Generator->CreateLandscapeSplines();
+    TestEqual(TEXT("Smooth junction curves need only two endpoints at large spacing"), Generator->GeneratedLandscapeSplinePoints.Num(), 12);
+    TestEqual(TEXT("No interior turn links become Landscape segments"), Generator->GeneratedLandscapeSplineSegments.Num(), 6);
+    Generator->DeleteGeneratedLandscapeSplines();
+    TestTrue(TEXT("Manual Landscape point preserved with junction regeneration"), Component->GetControlPoints().Num() == 1
+        && Component->GetControlPoints().Contains(Manual));
     return true;
 }
 #endif

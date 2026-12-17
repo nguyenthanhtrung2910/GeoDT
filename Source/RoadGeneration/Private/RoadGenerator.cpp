@@ -284,13 +284,8 @@ void ARoadGenerator::CreateLandscapeSplines()
         Status = TEXT("Use a finite height offset, positive Landscape spline width and spacing, and nonnegative falloff.");
         return;
     }
-    TArray<AActor*> Actors{};
-    GeneratedRoadScene->GetAttachedActors(Actors, true, true);
-    TArray<ARoadActor*> Roads{};
-    for (AActor* Actor : Actors)
-        if (ARoadActor* Road = Cast<ARoadActor>(Actor); IsValid(Road) && Road->Length() > 0.01)
-            Roads.Add(Road);
-    if (Roads.IsEmpty())
+    const TArray<FRoadLandscapeSplineCurve> Curves{GetLandscapeSplineRoadCurves(*GeneratedRoadScene)};
+    if (Curves.IsEmpty())
     {
         Status = TEXT("The generated network has no road curves.");
         return;
@@ -316,13 +311,23 @@ void ARoadGenerator::CreateLandscapeSplines()
     RemoveLandscapeSplines();
     Component->SetFlags(RF_Transactional);
     Component->Modify();
-    for (ARoadActor* Road : Roads)
+    for (const FRoadLandscapeSplineCurve& Curve : Curves)
     {
-        const double Length{Road->Length()};
-        TArray<double> Distances{0.0, Length};
-        for (double Distance = LandscapeSplinePointSpacingCm; Distance < Length; Distance += LandscapeSplinePointSpacingCm)
-            Distances.Add(Distance);
-        for (const FRoadSegment& Segment : Road->RoadSegments) Distances.Add(Segment.Dist);
+        ARoadActor* Road{Curve.Road};
+        TArray<double> Distances{Curve.StartDistance, Curve.EndDistance};
+        for (double Distance = Curve.StartDistance + LandscapeSplinePointSpacingCm; Distance < Curve.EndDistance; Distance += LandscapeSplinePointSpacingCm)
+            // Avoid an extra control point immediately before the final endpoint.
+            if (Curve.EndDistance - Distance >= LandscapeSplinePointSpacingCm * 0.25)
+                Distances.Add(Distance);
+        for (int32 Index = 1; Index < Road->RoadSegments.Num(); ++Index)
+        {
+            FRoadSegment& Segment{Road->RoadSegments[Index]};
+            FRoadSegment& PreviousSegment{Road->RoadSegments[Index - 1]};
+            // Smooth arc/spiral transitions do not need additional Landscape control points.
+            if (Segment.Dist > Curve.StartDistance && Segment.Dist < Curve.EndDistance
+                && FMath::Abs(WrapRadian(Segment.StartRadian - PreviousSegment.GetR(PreviousSegment.Length))) > 0.01)
+                Distances.Add(Segment.Dist);
+        }
         Distances.Sort();
         TArray<double> Samples{};
         for (double Distance : Distances)
@@ -369,7 +374,7 @@ void ARoadGenerator::CreateLandscapeSplines()
     Component->MarkPackageDirty();
     MarkPackageDirty();
     Status = FString::Printf(TEXT("Created %d Landscape spline points and %d segments from %d generated road curves."),
-        GeneratedLandscapeSplinePoints.Num(), GeneratedLandscapeSplineSegments.Num(), Roads.Num());
+        GeneratedLandscapeSplinePoints.Num(), GeneratedLandscapeSplineSegments.Num(), Curves.Num());
 }
 
 void ARoadGenerator::RemoveGeneratedRoadsAndSplines()
@@ -444,6 +449,7 @@ void ARoadGenerator::BuildRoads(const TArray<FRoadSplinePath>& Paths)
 		return;
 	}
 	if (!IsValid(Preset) || !FMath::IsFinite(Preset->JunctionRadiusCm) || Preset->JunctionRadiusCm < 1.0
+		|| !FMath::IsFinite(Preset->SharedNodeMergeDistanceCm) || Preset->SharedNodeMergeDistanceCm < 0.0
 		|| !FMath::IsFinite(Preset->RoadWidthScale) || Preset->RoadWidthScale < 0.01
 		|| !FMath::IsFinite(Preset->RoadBendRadiusCm) || Preset->RoadBendRadiusCm < 1.0
 		|| !FMath::IsFinite(Preset->RoadCurvatureBlend) || Preset->RoadCurvatureBlend < 0.0 || Preset->
@@ -451,7 +457,7 @@ void ARoadGenerator::BuildRoads(const TArray<FRoadSplinePath>& Paths)
 		|| !FMath::IsFinite(Preset->HeightSmoothingRangeCm) || Preset->HeightSmoothingRangeCm < 0.0)
 	{
 		Status = TEXT(
-			"Use a valid preset: radii >= 1 cm, width scale >= 0.01, curvature blend 0..1, and height smoothing >= 0 cm. Existing roads were kept.");
+			"Use a valid preset: radii >= 1 cm, width scale >= 0.01, curvature blend 0..1, and merge distance and height smoothing >= 0 cm. Existing roads were kept.");
 		return;
 	}
 	URoadStyle* Style{IsValid(Preset) ? Preset->RoadStyle.LoadSynchronous() : nullptr};
@@ -516,8 +522,14 @@ void ARoadGenerator::BuildRoads(const TArray<FRoadSplinePath>& Paths)
                 }
             }
     }
-	const TArray<FRoadSplinePath> MergedPaths{MergeRoadBuilderPaths(Paths)};
+	const TArray<FRoadSplinePath> SnappedPaths{MergeNearbyRoadBuilderNodes(Paths, Preset->SharedNodeMergeDistanceCm)};
+	const TArray<FRoadSplinePath> MergedPaths{MergeRoadBuilderPaths(SnappedPaths)};
 	const TArray<FRoadSplinePath> Sections{SplitRoadBuilderPaths(MergedPaths)};
+	if (Sections.IsEmpty())
+	{
+		Status = TEXT("No road sections remain after merging shared nodes. Existing roads were kept.");
+		return;
+	}
 	const FScopedTransaction Transaction{NSLOCTEXT("RoadGeneration", "BuildRoads", "Generate RoadBuilder roads")};
 	Modify();
     if (IsValid(GeneratedRoadScene) && GeneratedRoadScene->GetOwner() == this)

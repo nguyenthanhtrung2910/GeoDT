@@ -8,6 +8,130 @@
 #include "RoadPipelinePreset.h"
 #include "Engine/World.h"
 
+TArray<FRoadLandscapeSplineCurve> GetLandscapeSplineRoadCurves(ARoadScene& Scene)
+{
+	TArray<FRoadLandscapeSplineCurve> Curves{};
+	for (ARoadActor* Road : Scene.Roads)
+	{
+		if (!IsValid(Road)) continue;
+		const TArray<FJunctionSlot> Slots{Scene.GetJunctionSlots(Road)};
+		for (int32 Index = 0; Index <= Slots.Num(); ++Index)
+		{
+			const double Start{FMath::Clamp(Index > 0 ? Slots[Index - 1].OutputDist() : 0.0, 0.0, Road->Length())};
+			const double End{FMath::Clamp(Index < Slots.Num() ? Slots[Index].InputDist() : Road->Length(), 0.0, Road->Length())};
+			if (End - Start > 0.01)
+				Curves.Add(FRoadLandscapeSplineCurve{.Road = Road, .StartDistance = Start, .EndDistance = End});
+		}
+	}
+	// Turn links cross the junction interior and duplicate the same terrain coverage.
+	TSet<ARoadActor*> Corners{};
+	for (AJunctionActor* Junction : Scene.Junctions)
+	{
+		if (!IsValid(Junction)) continue;
+		for (const FJunctionGate& Gate : Junction->Gates)
+			if (Gate.Links.IsValidIndex(AJunctionActor::CornerIndex))
+			{
+				ARoadActor* Road{Gate.Links[AJunctionActor::CornerIndex].Road};
+				if (IsValid(Road) && Road->Length() > 0.01 && !Corners.Contains(Road))
+				{
+					Corners.Add(Road);
+					Curves.Add(FRoadLandscapeSplineCurve{.Road = Road, .EndDistance = Road->Length()});
+				}
+			}
+	}
+	return Curves;
+}
+
+TArray<FRoadSplinePath> MergeNearbyRoadBuilderNodes(const TArray<FRoadSplinePath>& Paths, double DistanceCm)
+{
+	if (!FMath::IsFinite(DistanceCm) || DistanceCm <= 0.0) return Paths;
+	TMap<int64, int32> Degrees{};
+	TMap<int64, FVector> Positions{};
+	for (const FRoadSplinePath& Path : Paths)
+		for (int32 Index = 0; Index < Path.NodeIds.Num(); ++Index)
+			if (Path.NodeIds[Index] > 0)
+			{
+				Degrees.FindOrAdd(Path.NodeIds[Index]) +=
+					Path.bClosedLoop || (Index > 0 && Index + 1 < Path.Points.Num()) ? 2 : 1;
+				Positions.FindOrAdd(Path.NodeIds[Index]) = Path.Points[Index];
+			}
+	TArray<int64> Candidates{};
+	for (const auto& Entry : Degrees)
+		if (Entry.Value >= 3) Candidates.Add(Entry.Key);
+	Candidates.Sort();
+	TMap<int64, int64> CanonicalIds{};
+	TMap<int64, FVector> Centers{};
+	for (int64 Node : Candidates)
+	{
+		if (CanonicalIds.Contains(Node)) continue;
+		TArray<int64> Group{Node};
+		CanonicalIds.Add(Node, Node);
+		FVector Sum{FVector::ZeroVector};
+		for (int32 Index = 0; Index < Group.Num(); ++Index)
+		{
+			Sum += Positions[Group[Index]];
+			for (int64 Other : Candidates)
+				if (!CanonicalIds.Contains(Other)
+					&& FVector::Distance(Positions[Group[Index]], Positions[Other]) < DistanceCm)
+				{
+					CanonicalIds.Add(Other, Node);
+					Group.Add(Other);
+				}
+		}
+		// Single junctions retain their original coordinates exactly.
+		if (Group.Num() > 1) Centers.Add(Node, Sum / Group.Num());
+	}
+	TArray<FRoadSplinePath> Result{};
+	for (const FRoadSplinePath& Source : Paths)
+	{
+		FRoadSplinePath Path{Source};
+		Path.Points.Reset();
+		Path.NodeIds.Reset();
+		for (int32 Index = 0; Index < Source.Points.Num(); ++Index)
+		{
+			const int64 Original{Source.NodeIds[Index]};
+			const int64* Canonical{CanonicalIds.Find(Original)};
+			const int64 Node{Canonical ? *Canonical : Original};
+			const FVector* Center{Centers.Find(Node)};
+			if (Center)
+			{
+				// Contract a connector only when its intermediate geometry is local to this junction.
+				const int32 Previous{Path.NodeIds.FindLast(Node)};
+				if (Previous != INDEX_NONE)
+				{
+					bool bLocal = true;
+					for (int32 Point = Previous + 1; Point < Path.Points.Num(); ++Point)
+						bLocal &= FVector::Distance(Path.Points[Point], *Center) < DistanceCm
+							&& !Centers.Contains(Path.NodeIds[Point]);
+					if (bLocal)
+					{
+						Path.Points.SetNum(Previous + 1);
+						Path.NodeIds.SetNum(Previous + 1);
+						continue;
+					}
+				}
+			}
+			const FVector Point{Center ? *Center : Source.Points[Index]};
+			if (!Path.Points.IsEmpty() && FVector2D::Distance(FVector2D{Path.Points.Last()}, FVector2D{Point}) < 0.01)
+			{
+				// Keep the junction identity when snapping reaches an existing intermediate point.
+				if (Center) { Path.Points.Last() = Point; Path.NodeIds.Last() = Node; }
+				continue;
+			}
+			Path.Points.Add(Point);
+			Path.NodeIds.Add(Node);
+		}
+		if (Path.bClosedLoop && Path.Points.Num() > 1
+			&& FVector2D::Distance(FVector2D{Path.Points[0]}, FVector2D{Path.Points.Last()}) < 0.01)
+		{
+			Path.Points.Pop();
+			Path.NodeIds.Pop();
+		}
+		if (Path.Points.Num() >= (Path.bClosedLoop ? 3 : 2)) Result.Add(MoveTemp(Path));
+	}
+	return Result;
+}
+
 TArray<FRoadSplinePath> MergeRoadBuilderPaths(const TArray<FRoadSplinePath>& Paths)
 {
 	TArray<FRoadSplinePath> Merged{Paths};
