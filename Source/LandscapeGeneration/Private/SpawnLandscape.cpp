@@ -46,10 +46,24 @@ TOptional<FPipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightmapRe
 		};
 	// Bounds are outer pixel edges. Preserve native sample spacing when fitting the layout.
 	// Only the actor scale converts source CRS units to Unreal centimeters.
-	const FVector Scale(
+	FVector Scale{
 		(Heightmap.Bounds.MaxX - Heightmap.Bounds.MinX) / Heightmap.Resolution.X * UnitsToCm,
 		(Heightmap.Bounds.MaxY - Heightmap.Bounds.MinY) / Heightmap.Resolution.Y * UnitsToCm,
-		HeightRangeMeters * 100.0 * LANDSCAPE_INV_ZSCALE / 65534.0);
+		HeightRangeMeters * 100.0 * LANDSCAPE_INV_ZSCALE / 65534.0};
+	const double SourceScaleZ{Scale.Z};
+	const double SourceOffsetZ{(Heightmap.MinElevationMeters + Heightmap.MaxElevationMeters) * 0.5 * 100.0};
+	double OffsetZ{SourceOffsetZ};
+	if (TargetLandscape)
+	{
+		if (!IsValid(TargetLandscape) || TargetLandscape->GetWorld() != World)
+			return FPipelineError{.Code = TEXT("InvalidLandscapeTarget"), .Message = TEXT("Target landscape must be valid in the current editor world.")};
+		const FRotator Rotation{TargetLandscape->GetActorRotation()};
+		Scale.Z = TargetLandscape->GetActorScale3D().Z;
+		OffsetZ = TargetLandscape->GetActorLocation().Z;
+		if (!FMath::IsNearlyZero(Rotation.Pitch) || !FMath::IsNearlyZero(Rotation.Roll)
+			|| !FMath::IsFinite(OffsetZ))
+			return FPipelineError{.Code = TEXT("InvalidLandscapeTarget"), .Message = TEXT("Target vertical encoding requires a finite Z offset and no pitch or roll.")};
+	}
 	// UInt16 samples 1..65535 span 65534 steps; zero is reserved for missing data.
 	if (Scale.ContainsNaN() || Scale.X <= 0 || Scale.Y <= 0 || Scale.Z <= 0)
 		return FPipelineError{
@@ -95,6 +109,19 @@ TOptional<FPipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightmapRe
 			.Code = TEXT("LandscapeFitFailed"),
 			.Message = TEXT("Cannot fit the height samples to the Landscape layout.")
 		};
+	if (TargetLandscape)
+	{
+		// Remap only the import copy. The pipeline buffer and any saved PNG retain their source encoding.
+		for (uint16& Value : Heights)
+		{
+			const double WorldZ{SourceOffsetZ + LandscapeDataAccess::GetLocalHeight(Value) * SourceScaleZ};
+			const double Encoded{FMath::RoundToDouble(32768.0 + (WorldZ - OffsetZ) / Scale.Z * LANDSCAPE_INV_ZSCALE)};
+			if (!FMath::IsFinite(Encoded) || Encoded < 0.0 || Encoded > 65535.0)
+				return FPipelineError{.Code = TEXT("TargetHeightRangeExceeded"),
+					.Message = TEXT("Original smaller-landscape elevations do not fit the target's Z scale and offset.")};
+			Value = static_cast<uint16>(Encoded);
+		}
+	}
 
 	const FScopedTransaction Transaction(NSLOCTEXT("LandscapeGeneration", "SpawnLandscape", "Create terrain Landscape"));
 	Modify();
@@ -112,11 +139,11 @@ TOptional<FPipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightmapRe
 	Landscape->SetActorTransform(FTransform::Identity);
 	Landscape->SetActorScale3D(Scale);
 	// Imported vertices span 0..Width-1 / Height-1. Center the fitted grid in X/Y.
-	// The encoded midpoint represents the original elevation midpoint.
+	// Reuse the target's vertical transform when its encoding is used.
 	Landscape->SetActorLocation(FVector(
 		-static_cast<double>(Width - 1) * Scale.X * 0.5,
 		-static_cast<double>(Height - 1) * Scale.Y * 0.5,
-		(Heightmap.MinElevationMeters + Heightmap.MaxElevationMeters) * 0.5 * 100.0));
+		OffsetZ));
 	TMap<FGuid, TArray<uint16>> HeightData;
 	// Import the base heights once. Unreal creates the default edit layer from them.
 	HeightData.Add(FGuid(), MoveTemp(Heights));
@@ -151,5 +178,6 @@ TOptional<FPipelineError> ALandscapeGenerator::SpawnLandscape(const FHeightmapRe
 	HeightmapResolution = Heightmap.Resolution;
 	MinElevationMeters = Heightmap.MinElevationMeters;
 	MaxElevationMeters = Heightmap.MaxElevationMeters;
-	return {};
+	if (const auto Error = BlendBoundaryHeights(); Error.IsSet()) return Error;
+	return CutTargetLandscapeHole();
 }

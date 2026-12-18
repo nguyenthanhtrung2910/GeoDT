@@ -6,6 +6,8 @@
 #include "LandscapeDataAccess.h"
 #include "LandscapeEdit.h"
 #include "LandscapeEditLayer.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInstanceConstant.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
@@ -138,6 +140,123 @@ bool FSpawnLandscapeTest::RunTest(const FString&)
 	Invalid.Resolution = FIntPoint{64, 64};
 	TestTrue(TEXT("Invalid sample count fails"), Generator->SpawnLandscape(Invalid).IsSet());
 	World->DestroyActor(Generator);
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FLandscapeHoleTest, "GeoSim.Terrain.TargetVisibilityHole",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FLandscapeHoleTest::RunTest(const FString&)
+{
+	UWorld* World{FAutomationEditorCommonUtils::CreateNewMap()};
+	ALandscapeGenerator* Large{World->SpawnActor<ALandscapeGenerator>()};
+	FHeightmapResult Input{};
+	Input.Resolution = FIntPoint{64, 64};
+	Input.HeightData.Init(32768, 64 * 64);
+	Input.Bounds = FGeoBounds{.CoordinateReferenceSystem = TEXT("EPSG:3857"), .MinX = 0, .MinY = 0, .MaxX = 640, .MaxY = 640};
+	Input.MinElevationMeters = 0;
+	Input.MaxElevationMeters = 100;
+	for (int32 Y = 0; Y < 64; ++Y)
+		for (int32 X = 0; X < 64; ++X) Input.HeightData[Y * 64 + X] = static_cast<uint16>(36000 + X * 20);
+	if (!TestFalse(TEXT("Create target"), Large->SpawnLandscape(Input).IsSet())) return false;
+	ALandscape* Target{Large->SpawnedLandscape.Get()};
+	UMaterialInstanceConstant* SourceMaterial{NewObject<UMaterialInstanceConstant>(Target)};
+	UMaterialInterface* ImageryParent{LoadObject<UMaterialInterface>(nullptr, TEXT("/GeoSim/Materials/M_LandscapeImagery.M_LandscapeImagery"))};
+	if (!TestNotNull(TEXT("Source imagery material"), ImageryParent)) return false;
+	SourceMaterial->SetParentEditorOnly(ImageryParent);
+	const FLinearColor ExpectedResolution{64, 64, 0, 0};
+	SourceMaterial->SetVectorParameterValueEditorOnly(FMaterialParameterInfo{TEXT("Heightmap Resolution")}, ExpectedResolution);
+	SourceMaterial->PostEditChange();
+	Target->LandscapeMaterial = SourceMaterial;
+	UMaterialInterface* PreviousHoleMaterial{Target->LandscapeHoleMaterial};
+	const int32 OriginalLayers{Target->GetEditLayers().Num()};
+	ALandscapeGenerator* Small{World->SpawnActor<ALandscapeGenerator>()};
+	Small->TargetLandscape = Target;
+	Small->BoundaryBlendWidthCm = 4000.0;
+	Input.HeightData.Init(32768, 64 * 64);
+	Input.Bounds.MaxX = Input.Bounds.MaxY = 320;
+	// The PNG covers a much tighter elevation range than the target's encoding.
+	Input.MinElevationMeters = 50;
+	Input.MaxElevationMeters = 52;
+	Input.HeightData[10 * 64 + 10] = 65535;
+	Input.HeightData[10 * 64 + 11] = 1;
+	const TArray<uint16> OriginalPNGHeights{Input.HeightData};
+	const auto Error{Small->SpawnLandscape(Input)};
+	if (!TestFalse(Error.IsSet() ? *Error->Message : TEXT("Create replacement and hole"), Error.IsSet())) return false;
+	if (!TestNotNull(TEXT("Generated hole material instance"), Small->TargetHoleMaterial.Get())) return false;
+	TestTrue(TEXT("Hole material assigned to target"), Target->LandscapeHoleMaterial == Small->TargetHoleMaterial);
+	FLinearColor CopiedResolution{};
+	TestTrue(TEXT("Target imagery parameters are copied"),
+		Small->TargetHoleMaterial->GetVectorParameterValue(FMaterialParameterInfo{TEXT("Heightmap Resolution")}, CopiedResolution)
+		&& CopiedResolution == ExpectedResolution);
+	TestEqual(TEXT("Hole material uses requested parent"), Small->TargetHoleMaterial->Parent->GetPathName(),
+		FString{TEXT("/GeoSim/Materials/M_LandscapeHoleImagery.M_LandscapeHoleImagery")});
+	TestEqual(TEXT("Target gains one dedicated edit layer"), Target->GetEditLayers().Num(), OriginalLayers + 1);
+	ALandscape* Replacement{Small->SpawnedLandscape.Get()};
+	TestEqual(TEXT("Target Z scale reused"), Replacement->GetActorScale3D().Z, Target->GetActorScale3D().Z);
+	TestEqual(TEXT("Target Z offset reused"), Replacement->GetActorLocation().Z, Target->GetActorLocation().Z);
+	TestEqual(TEXT("Smaller X resolution preserved"), Replacement->GetActorScale3D().X, 500.0);
+	TestEqual(TEXT("Smaller Y resolution preserved"), Replacement->GetActorScale3D().Y, 500.0);
+	TestTrue(TEXT("PNG buffer unchanged"), Input.HeightData == OriginalPNGHeights);
+	TestEqual(TEXT("PNG elevation metadata unchanged"), Input.MinElevationMeters, 50.0);
+	const ULandscapeEditLayerBase* Blend{Replacement->GetEditLayerConst(FName{TEXT("BoundaryBlend")})};
+	if (!TestNotNull(TEXT("Separate boundary height layer"), Blend)) return false;
+	TArray<uint16> BlendedHeights{}, BlendDeltas{};
+	BlendedHeights.Init(0, 64 * 64);
+	BlendDeltas.Init(0, 64 * 64);
+	{
+		FLandscapeEditDataInterface ReadMerged{Replacement->GetLandscapeInfo(), FGuid{}};
+		ReadMerged.GetHeightDataFast(0, 0, 63, 63, BlendedHeights.GetData(), 0);
+		FLandscapeEditDataInterface ReadLayer{Replacement->GetLandscapeInfo(), Blend->GetGuid()};
+		ReadLayer.GetHeightDataFast(0, 0, 63, 63, BlendDeltas.GetData(), 0);
+	}
+	const double OriginalEncoded{FMath::RoundToDouble(32768.0 + 100.0 / Target->GetActorScale3D().Z * LANDSCAPE_INV_ZSCALE)};
+	TestTrue(TEXT("Interior retains original world elevation"), FMath::Abs(BlendedHeights[31 * 64 + 31] - OriginalEncoded) <= 1);
+	for (const int32 X : {10, 11})
+	{
+		const double WorldZ{Replacement->GetActorLocation().Z + LandscapeDataAccess::GetLocalHeight(BlendedHeights[10 * 64 + X]) * Replacement->GetActorScale3D().Z};
+		TestTrue(TEXT("Source range endpoints preserve elevations after import"), FMath::Abs(WorldZ - (X == 10 ? 5200.0 : 5000.0)) < 0.2);
+	}
+	TestEqual(TEXT("Interior has neutral additive delta"), BlendDeltas[31 * 64 + 31], static_cast<uint16>(32768));
+	for (const int32 X : {0, 4, 63})
+	{
+		const double TargetX{15.75 + X * 0.5};
+		const double TargetEncoded{36000.0 + TargetX * 20.0};
+		const double Weight{X == 4 ? 0.5 : 1.0};
+		const double Expected{OriginalEncoded + (TargetEncoded - OriginalEncoded) * Weight};
+		TestTrue(TEXT("Different-resolution target heights blend with smooth falloff"),
+			FMath::Abs(BlendedHeights[31 * 64 + X] - Expected) <= 2.0);
+	}
+	Replacement->DeleteLayer(Replacement->GetLayerIndex(Blend->GetGuid()));
+	Replacement->RequestLayersContentUpdateForceAll(ELandscapeLayerUpdateMode::Update_All, true);
+	Replacement->ForceUpdateLayersContent();
+	{
+		FLandscapeEditDataInterface ReadOriginal{Replacement->GetLandscapeInfo(), FGuid{}};
+		ReadOriginal.GetHeightDataFast(0, 0, 63, 63, BlendedHeights.GetData(), 0);
+	}
+	TestTrue(TEXT("Removing blend layer restores original border height"), FMath::Abs(BlendedHeights[31 * 64] - OriginalEncoded) <= 1);
+	const FGuid Guid{Target->GetEditLayer(Target->GetEditLayers().Num() - 1)->GetGuid()};
+	{
+		Target->SetEditingLayer(Guid);
+		FLandscapeEditDataInterface Edit{Target->GetLandscapeInfo(), Guid};
+		const FIntRect Rect{Target->GetBoundingRect()};
+		const int32 Width{Rect.Max.X - Rect.Min.X + 1};
+		TArray<uint8> Values{};
+		Values.Init(0, Width * (Rect.Max.Y - Rect.Min.Y + 1));
+		Edit.GetWeightDataFast(ALandscapeProxy::VisibilityLayer, Rect.Min.X, Rect.Min.Y, Rect.Max.X, Rect.Max.Y, Values.GetData(), 0);
+		const int32 X{(Rect.Max.X - Rect.Min.X) / 2}, Y{(Rect.Max.Y - Rect.Min.Y) / 2};
+		TestEqual(TEXT("Center of target is a hole"), Values[Y * Width + X], static_cast<uint8>(255));
+		TestEqual(TEXT("Outside replacement remains visible"), Values[0], static_cast<uint8>(0));
+		// The replacement spans target coordinates 15.75..47.25: no half-cell margin.
+		TestEqual(TEXT("First grid point inside replacement is hidden"), Values[Y * Width + 16], static_cast<uint8>(255));
+		TestEqual(TEXT("Last grid point inside replacement is hidden"), Values[Y * Width + 47], static_cast<uint8>(255));
+		TestEqual(TEXT("Grid point before replacement stays visible"), Values[Y * Width + 15], static_cast<uint8>(0));
+		TestEqual(TEXT("Grid point after replacement stays visible"), Values[Y * Width + 48], static_cast<uint8>(0));
+		Target->SetEditingLayer(FGuid{});
+	}
+	Small->DeleteGeneratedLandscape();
+	TestEqual(TEXT("Deleting replacement restores target layers"), Target->GetEditLayers().Num(), OriginalLayers);
+	TestTrue(TEXT("Target survives deletion"), IsValid(Target));
+	TestTrue(TEXT("Previous hole material restored"), Target->LandscapeHoleMaterial == PreviousHoleMaterial);
 	return true;
 }
 #endif

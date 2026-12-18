@@ -9,6 +9,7 @@
 class ALandscape;
 class UTexture2D;
 class UMaterialInstanceConstant;
+class UMaterialInterface;
 class UImagePipelinePreset;
 
 
@@ -31,6 +32,12 @@ public:
 		meta=(ToolTip=
 			"Trim padding components when creating the Landscape. May crop height samples."))
 	bool bTrimLandscapePadding = false;
+	UPROPERTY(EditInstanceOnly, Category="Landscape", meta=(ToolTip="Optional existing landscape to cut a visibility hole in, using the generated landscape's world-space footprint. Target material must support landscape visibility holes."))
+	TObjectPtr<ALandscape> TargetLandscape;
+	UPROPERTY(EditAnywhere, Category="Landscape", meta=(Units="cm", ClampMin="0", ToolTip="Blend the smaller landscape's border heights to Target Landscape over this width. Zero disables height blending. Imagery is unchanged."))
+	double BoundaryBlendWidthCm = 1000.0;
+	UPROPERTY(VisibleInstanceOnly, Category="Landscape")
+	TObjectPtr<UMaterialInstanceConstant> TargetHoleMaterial;
 
 	UPROPERTY(VisibleAnywhere, Transient, Category="Pipeline|Status")
 	bool bIsRunning = false;
@@ -83,6 +90,15 @@ public:
 	virtual void BeginDestroy() override;
 
 private:
+	TOptional<FPipelineError> BlendBoundaryHeights();
+	TOptional<FPipelineError> CutTargetLandscapeHole();
+	void RemoveTargetLandscapeHole();
+	UPROPERTY()
+	TWeakObjectPtr<ALandscape> HoleLandscape;
+	UPROPERTY()
+	FGuid HoleLayerGuid;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> PreviousTargetHoleMaterial;
     bool DeleteGeneratedContent();
 	TOptional<FPipelineError> ApplyImageryMaterial(const FImageryResult& Image, const FIntPoint& HeightmapSize,
 	                                               const FIntPoint& LandscapeSize);
